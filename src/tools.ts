@@ -60,6 +60,8 @@ const commit = z.string().regex(/^[0-9a-f]{40}$/).describe('Immutable full 40-ch
 const env = z.string().regex(/^[\w.-]{1,64}$/);
 // Evaluation environment ids include a namespace, such as verifiers:aime25.
 const evaluationEnv = z.string().regex(/^\w[\w.:-]{0,63}$/);
+// The evaluation contract's client reference: not unique, kept with the quote and request key to find an order again.
+const clientRef = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/+=@-]{0,127}$/);
 const profileLabel = z.string().min(1).max(128);
 const visionProfile = z.strictObject({
   schemaVersion: z.literal(1), processorRevision: z.string().regex(/^[a-f0-9]{40}$/), processorDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -257,16 +259,18 @@ export const operations: Operation[] = [
   operation('generation_balance', 'Read service-credit balance and recent ledger entries using the generation credential. No credits are reserved by this read.', empty,
     () => ({ path: '/api/v1/balance' }), 'orders'),
 
-  operation('evaluation_quote', 'Quote evaluation of a public model pinned to an immutable commit on qualified held-out sets. Present maximum cost, expiry, mode and limits for approval before ordering.', z.strictObject({ model, revision: commit, envs: z.array(z.strictObject({ env: evaluationEnv, set_id: z.string().regex(/^[\w.-]{1,128}$/).optional(), problems: z.number().int().min(1).max(5000), samples: z.number().int().min(1).max(64) })).min(1).max(8), max_new_tokens: z.number().int().min(16).max(131_072), thinking: z.boolean().optional(), mode: z.enum(['subnet', 'direct']).optional(), sampling: z.strictObject({ ...sampling, seed: z.number().int().min(0).max(2 ** 31 - 1).optional() }).optional() }),
+  operation('evaluation_quote', 'Quote evaluation of a public model pinned to an immutable commit on qualified held-out sets. Name each set by the exact set_id the catalog lists: the server never picks one. Present maximum cost, expiry, mode and limits for approval before ordering. model_access, harness, max_turns, max_episode_tokens and episode_timeout_seconds are optional; the catalog says which sets accept them and the server refuses the rest.', z.strictObject({ model, revision: commit, envs: z.array(z.strictObject({ env: evaluationEnv, set_id: z.string().regex(/^[\w.-]{1,128}$/), problems: z.number().int().min(1).max(5000), samples: z.number().int().min(1).max(64) })).min(1).max(8), max_new_tokens: z.number().int().min(16).max(131_072), thinking: z.boolean().optional(), mode: z.enum(['subnet', 'direct']).optional(), sampling: z.strictObject({ ...sampling, seed: z.number().int().min(0).max(2 ** 31 - 1).optional() }).optional(),
+    model_access: z.enum(['public', 'private']).optional(), harness: z.string().min(1).max(200).optional(), max_turns: z.number().int().min(1).max(48).optional(),
+    max_episode_tokens: z.number().int().min(1).max(65_536).optional(), episode_timeout_seconds: z.number().int().min(1).max(3600).optional() }),
     json => ({ method: 'POST', path: '/api/v1/evaluations/quotes', json }), 'evaluations', { write: true }),
-  operation('evaluation_order', 'Submit exactly one reviewed evaluation quote after explicit user approval. This may reserve or spend credits and enqueue work. The same request key identifies the same order on retry.', z.strictObject({ quote_id: id, idempotencyKey: key, approveExecution: approved }),
-    ({ quote_id, idempotencyKey }) => ({ method: 'POST', path: '/api/v1/evaluations', json: { quote_id }, headers: { 'Idempotency-Key': idempotencyKey } }), 'evaluations', { write: true, spend: true }),
-  operation('evaluations', 'List up to 100 recent owned evaluations and preserve their actual state.', empty,
-    () => ({ path: '/api/v1/evaluations' }), 'evaluations'),
+  operation('evaluation_order', 'Submit exactly one reviewed evaluation quote after explicit user approval. This may reserve or spend credits and enqueue work. The same request key identifies the same order on retry. Pass a client_ref and keep it with the quote ID and request key: after a lost answer or a restart, reliquary_evaluations with quote_id and client_ref finds the order, and a replay must keep the same client_ref.', z.strictObject({ quote_id: id, client_ref: clientRef.optional().describe('Your own reference for this order (not unique), returned in its details and usable as a list filter.'), idempotencyKey: key, approveExecution: approved }),
+    ({ quote_id, client_ref, idempotencyKey }) => ({ method: 'POST', path: '/api/v1/evaluations', json: { quote_id, ...(client_ref === undefined ? {} : { client_ref }) }, headers: { 'Idempotency-Key': idempotencyKey } }), 'evaluations', { write: true, spend: true }),
+  operation('evaluations', 'List up to 100 recent owned evaluations and preserve their actual state. quote_id and client_ref keep only exact matches: use both to find an order whose creation answer was lost before deciding on a replay.', z.strictObject({ quote_id: id.optional(), client_ref: clientRef.optional() }),
+    args => ({ path: query('/api/v1/evaluations', args) }), 'evaluations'),
   operation('evaluation_get', 'Read one owned evaluation, progress, billing, summary, available delivery metadata and any queue estimate. Delivered output does not by itself establish model improvement.', z.strictObject({ id }),
     ({ id }) => ({ path: '/api/v1/evaluations/' + segment(id) }), 'evaluations'),
   operation('evaluation_cancel', 'Request cancellation of one owned evaluation after explicit user approval. The platform determines refundable credits and whether work can stop.', z.strictObject({ id, approveExecution: approved }),
-    ({ id }) => ({ method: 'POST', path: '/api/v1/evaluations/' + segment(id) + '/cancel' }), 'evaluations', { write: true, destructive: true }),
+    ({ id }) => ({ method: 'POST', path: '/api/v1/evaluations/' + segment(id) + '/cancel', json: {} }), 'evaluations', { write: true, destructive: true }),
   operation('evaluation_download', 'Read up to 256 KiB of an owned evaluation report or completion file identified by evaluation details.', z.strictObject({ id, fileName, ...bytes }),
     args => ({ path: '/api/v1/evaluations/' + segment(args.id) + '/files/' + segment(args.fileName), headers: range(args), download: true }), 'evaluations'),
   operation('evaluation_balance', 'Read service-credit balance and ledger entries using the evaluation credential.', empty,
