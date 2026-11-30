@@ -3,13 +3,19 @@ import { homedir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import { mnemonicToMiniSecret, mnemonicValidate } from '@polkadot/util-crypto';
 import { HotkeySigner, publicKeyOf, signRequest, ss58 } from './btauth.js';
-import type { Config } from './config.js';
+import type { Config, CredentialScope } from './config.js';
 
 // Wallet mode: an agent that holds only a Bittensor hotkey signs each scoped Reliquary request with btauth/1
 // instead of sending a workspace key. The hotkey file is read once at startup and never printed. No coldkey,
 // seed or phrase is accepted from the environment or from a tool.
 
 export const RELIQUARY_NETUID = 81;
+/**
+ * The scopes a hotkey account can use. Reliquary opens only orders (Batch) and evaluations to hotkeys; training,
+ * CPU jobs and saved resources refuse a signed request whatever the hotkey has paid, so wallet mode does not
+ * offer their tools.
+ */
+export const WALLET_SCOPES: readonly CredentialScope[] = ['orders', 'evaluations'];
 export const DEFAULT_GAMMA_RECEIVER = '5H47sFL6bGi3xPLzKpHxFqjBnmRZkQh4gk5jzkCeNXn4wdDa';
 const KEYFILE_LIMIT = 64 * 1024;
 
