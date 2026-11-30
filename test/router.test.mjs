@@ -339,12 +339,14 @@ function specNetwork() {
   const rpc = fakeRpc([{ netuid: 90, hotkey: S, url: 'https://s.example/services.json' }]);
   const big = bigSpec(600);
   let flaky = 0;
-  const declared = ['openapi.json', 'openapi.yaml', 'huge.json', 'page.json', 'flaky.json'].map(name => ({ type: 'openapi', endpoint: 'https://api.s.example/v1', spec: `https://s.example/${name}` }));
+  const declared = ['openapi.json', 'openapi.yaml', 'huge.json', 'page.json', 'flaky.json', 'large.json'].map(name => ({ type: 'openapi', endpoint: 'https://api.s.example/v1', spec: `https://s.example/${name}` }));
   const docs = documentServer({
     'https://s.example/services.json': json({ name: 'Spec Example', publishers: [{ netuid: 90, hotkey: S }], services: declared, payments: [{ type: 'x402' }] }),
     'https://s.example/openapi.json': () => new Response(JSON.stringify(big), { headers: { 'Content-Type': 'application/json' } }),
     'https://s.example/openapi.yaml': () => new Response(stringifyYaml(big), { headers: { 'Content-Type': 'application/yaml' } }),
-    'https://s.example/huge.json': () => new Response(JSON.stringify({ ...big, pad: 'x'.repeat(2 * 1024 * 1024) }), { headers: { 'Content-Type': 'application/json' } }),
+    'https://s.example/huge.json': () => new Response(JSON.stringify({ ...big, pad: 'x'.repeat(8 * 1024 * 1024) }), { headers: { 'Content-Type': 'application/json' } }),
+    // A registered service publishes a 3.0 MiB spec with this media type: it must be read.
+    'https://s.example/large.json': () => new Response(JSON.stringify({ ...big, pad: 'x'.repeat(3 * 1024 * 1024) }), { headers: { 'Content-Type': 'application/vnd.oai.openapi+json' } }),
     'https://s.example/page.json': () => new Response('<html>docs</html>', { headers: { 'Content-Type': 'text/html' } }),
     'https://s.example/flaky.json': () => (flaky++ ? Response.json({ openapi: '3.0.3', paths: {} }) : new Response('busy', { status: 503 })),
   });
@@ -393,6 +395,9 @@ test('bittensor_service_spec reads specs past 256 KiB, JSON or YAML, a part at a
     const error = async (args, specUrl) => (await read(args, specUrl)).structuredContent.data.error.code;
     assert.equal(await error({ ref: '#/components/schemas/Huge' }), 'ref_too_large');
     assert.equal(await error({}, 'https://s.example/huge.json'), 'response_too_large');
+    const large = (await read({}, 'https://s.example/large.json')).structuredContent.data;
+    assert.ok(large.bytes > 3 * 1024 * 1024, `${large.bytes} bytes`);
+    assert.deepEqual([large.format, large.total, large.count, large.operations[0].operationId], ['json', 600, 100, 'getItem0']);
     assert.equal(await error({}, 'https://s.example/page.json'), 'not_openapi');
     assert.equal(await error({ operationId: 'missing' }), 'operation_not_found');
     assert.equal(await error({ method: 'POST', path: '/items/7' }), 'operation_not_found');
