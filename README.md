@@ -1,8 +1,61 @@
 # Reliquary MCP
 
+## Quickstart
+
+You need Node.js 22 or later and an MCP client that can start a local (stdio) server.
+
+**1. Get the server.** Check whether this version is on npm:
+
+```sh
+npm view @reliquadotai/mcp@0.13.0 version
+```
+
+If it prints `0.13.0`, the client can start it with `npx` (step 2). If npm answers `E404`, build it from source and start `dist/index.js` with `node`:
+
+```sh
+git clone https://github.com/reliquadotai/reliquary-mcp.git
+cd reliquary-mcp
+npm ci
+npm run build
+```
+
+**2. Connect with a workspace key.** Create a key in the Reliquary workspace with the scope you need, for example `evaluations:write` for evaluations (see [Access and coverage](#access-and-coverage)). Add the server to the client's MCP configuration and keep the key in the client's secret or user-only settings:
+
+```json
+{
+  "mcpServers": {
+    "reliquary": {
+      "command": "npx",
+      "args": ["-y", "@reliquadotai/mcp@0.13.0"],
+      "env": {
+        "RELIQUARY_EVALUATIONS_KEY": "<evaluations key>",
+        "RELIQUARY_ENABLE_WRITES": "false"
+      }
+    }
+  }
+}
+```
+
+From source, use `"command": "node"` and `"args": ["<absolute path to the checkout>/dist/index.js"]` instead. If the client cannot find `npx` or `node`, give its absolute path (`which npx`).
+
+**Or connect with a Bittensor hotkey, without an account.** Create a new hotkey for the agent with btcli (never a staking hotkey, never a coldkey) and point the server at its file instead of a key:
+
+```json
+"env": {
+  "RELIQUARY_HOTKEY_FILE": "<home>/.bittensor/wallets/<wallet>/hotkeys/<hotkey>",
+  "RELIQUARY_ENABLE_WRITES": "false"
+}
+```
+
+The hotkey then signs Batch and evaluation requests with btauth/1, paid from the gamma it spends at Reliquary (1 gamma credits 1 USD). Training, CPU jobs and saved resources need a workspace key. Wallet mode runs over stdio only. To fund the hotkey, call `reliquary_gamma_fund_plan` with an amount: it returns the two btcli commands (the coldkey mints, the hotkey spends) and says whether Reliquary's service is registered on subnet 81. The chain refuses a spend at a service that is not registered, so do not spend until `btcli query services --netuid 81` lists it. See [Pay with a Bittensor hotkey](#pay-with-a-bittensor-hotkey-gamma).
+
+**3. Check the connection.** Ask the assistant to call `reliquary_connection`. It reports the version (`0.13.0`), the API origin, the authentication mode (`workspace-keys` or `btauth/1`) and the tools of this connection. `reliquary_evaluation_catalog` needs no credential and lists the sets that can be quoted. In wallet mode, `reliquary_gamma_balance` shows the hotkey's credited, used and remaining USD.
+
+**4. Allow quotes and orders.** Set `RELIQUARY_ENABLE_WRITES=true` and reconnect: the quote, order and cancel tools appear. An order needs `approveExecution: true`, which should be set only after you approve the quoted price. Keep each evaluation order's quote ID, idempotency key and `client_ref`: after a lost answer or a restart, `reliquary_evaluations` with `quote_id` and `client_ref` finds the order again, and a retry with the same key cannot create a second one.
+
 ## Developer preview installation
 
-The [developer hub](https://app.reliqua.ai/docs/agents/mcp) provides the 0.12.0 preview tarball and setup instructions. This MIT-licensed server requires Node.js 22 or later. Report suspected vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Download the archive and verify its pinned SHA-256 before installing it:
+The [developer hub](https://app.reliqua.ai/docs/agents/mcp) provides the earlier 0.12.0 preview tarball and setup instructions. This MIT-licensed server requires Node.js 22 or later. Report suspected vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Download the archive and verify its pinned SHA-256 before installing it:
 
 ```sh
 curl --fail --show-error --location --output reliquary-mcp-0.12.0.tgz \
@@ -110,9 +163,9 @@ Downloads verify the returned range and byte count before returning base64 bytes
 
 ## Pay with a Bittensor hotkey (Gamma)
 
-Reliquary is the service of Bittensor subnet 81. An agent that holds only a Bittensor hotkey can pay it with gamma, the subnet's credit (1 gamma credits 1 USD), and use the same tools without a workspace key. The same connection can discover and call every Gamma service registered on Bittensor. This server never holds funds, never handles a coldkey, and never signs or submits a chain transaction.
+Reliquary is the service of Bittensor subnet 81. An agent that holds only a Bittensor hotkey can pay it with gamma, the subnet's credit (1 gamma credits 1 USD), and use the Batch and evaluation tools without a workspace key. The same connection can discover and call every Gamma service registered on Bittensor. This server never holds funds, never handles a coldkey, and never signs or submits a chain transaction.
 
-**Wallet mode.** Set `RELIQUARY_HOTKEY_FILE` to the hotkey file of a bittensor wallet (`~/.bittensor/wallets/<wallet>/hotkeys/<hotkey>`). Each scoped Reliquary request is then signed with that hotkey using [btauth/1](https://www.bittensor.com/docs/guides/signed-requests), addressed to Reliquary's service hotkey, instead of carrying a workspace key; every attempt takes a fresh nonce, and public reads stay unsigned. `RELIQUARY_GAMMA_RECEIVER` overrides that service hotkey (default `5H47sFL6bGi3xPLzKpHxFqjBnmRZkQh4gk5jzkCeNXn4wdDa`).
+**Wallet mode.** Set `RELIQUARY_HOTKEY_FILE` to the hotkey file of a bittensor wallet (`~/.bittensor/wallets/<wallet>/hotkeys/<hotkey>`). Each Batch (orders) and evaluation request is then signed with that hotkey using [btauth/1](https://www.bittensor.com/docs/guides/signed-requests), addressed to Reliquary's service hotkey, instead of carrying a workspace key; every attempt takes a fresh nonce, and public reads stay unsigned. Reliquary does not open training, CPU jobs or saved resources to hotkey accounts, so wallet mode does not offer those tools, and workspace keys are not used in wallet mode. `RELIQUARY_GAMMA_RECEIVER` overrides that service hotkey (default `5H47sFL6bGi3xPLzKpHxFqjBnmRZkQh4gk5jzkCeNXn4wdDa`).
 
 - Wallet mode runs over stdio only: a hotkey must never back a shared HTTP endpoint, so the server refuses to start with `RELIQUARY_TRANSPORT=http` and a hotkey file.
 - The file must be an unencrypted bittensor keyfile. The server reads `secretSeed`, or `secretPhrase` when there is no seed, and checks the result against the file's public key, which also tells sr25519 from ed25519. Use a fresh sr25519 hotkey (the btcli default) dedicated to this agent, never a staking hotkey.
