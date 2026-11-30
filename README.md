@@ -36,7 +36,7 @@ npm run build
 }
 ```
 
-From source, use `"command": "node"` and `"args": ["<absolute path to the checkout>/dist/index.js"]` instead. If the client cannot find `npx` or `node`, give its absolute path (`which npx`).
+From source, use `"command": "node"` and `"args": ["<absolute path to the checkout>/dist/index.js"]` instead. If the client cannot find `npx` or `node`, give its absolute path (`which npx`). The first `npx` start unpacks the package (about 30 MB) and can take half a minute; later starts reuse it.
 
 **Or connect with a Bittensor hotkey, without an account.** Create a new hotkey for the agent with btcli (never a staking hotkey, never a coldkey) and point the server at its file instead of a key:
 
