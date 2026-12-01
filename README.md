@@ -199,6 +199,10 @@ These commands need `bittensor>=11.3.5`. A mint and a spend are each at least 0.
 - `bittensor_call` signs with the wallet hotkey and addresses the request to the service hotkey that published the document. Its URL must use an origin that the service declares as an endpoint. It accepts GET, POST, PUT or DELETE with a JSON or text body of at most 1 MiB, returns at most 4 MiB, never follows a redirect and never retries.
 - A `402` with `{"error":"insufficient_balance"}` returns a fund plan for that service and does no work. Any other `402`, such as an x402 challenge, is reported as unsupported, and nothing is paid.
 
+## Example: an evaluation for every new checkpoint
+
+[examples/checkpoint-watch](examples/checkpoint-watch) is a separate script, not part of this server: it calls the Evaluations API over HTTP with an `evaluations:write` key. It follows a Hugging Face ref or a JSON manifest, orders one evaluation when the revision changes, and compares the report with the previous checkpoint's. It orders without asking each time, so its two spending limits are the authorization: set them as you would approve a price. The MCP server itself still neither schedules nor purchases anything on its own.
+
 ## HTTP deployment
 
 Generate an independent random MCP token, for example with `openssl rand -hex 32`. Set `RELIQUARY_TRANSPORT=http` and `RELIQUARY_MCP_TOKEN`. Clients send it as `Authorization: Bearer ...` to `/mcp`; it is never forwarded to Reliquary. `/healthz` checks the process, not product capacity or upstream readiness.
