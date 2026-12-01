@@ -1,0 +1,5 @@
+# Your own configuration, the bot's state and its reports stay out of the repository.
+watch.json
+checkpoint-watch.state.json
+checkpoint-watch.state.json.tmp
+reports/
