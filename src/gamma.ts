@@ -6,7 +6,7 @@ import { ChainError, SubtensorReader } from './chain.js';
 import type { Config } from './config.js';
 import { fundPlanFields, gammaFundPlan } from './fund-plan.js';
 import { registerRouterTools, routerToolNames, type RouterDeps } from './router.js';
-import { RELIQUARY_NETUID } from './wallet.js';
+import { RELIQUARY_NETUID, WALLET_SCOPES } from './wallet.js';
 
 // Paying Reliquary with gamma (SN81) and the router of every Gamma service on Bittensor.
 
@@ -24,7 +24,8 @@ export function gammaConnection(config: Config): Record<string, unknown> {
     authentication: config.wallet ? 'btauth/1' : 'workspace-keys',
     wallet: config.wallet
       ? { mode: 'btauth/1', hotkey: config.wallet.signer.ss58, crypto: config.wallet.signer.scheme, receiver: config.wallet.receiver,
-          netuid: RELIQUARY_NETUID, scopes: 'all', note: 'Scoped Reliquary requests are signed by this hotkey instead of a workspace key; access follows what the hotkey has paid in gamma.' }
+          netuid: RELIQUARY_NETUID, scopes: [...WALLET_SCOPES],
+          note: 'Batch (orders) and evaluation requests are signed by this hotkey instead of a workspace key; access follows what the hotkey has paid in gamma. Training, CPU jobs and saved resources are not open to hotkey accounts, and workspace keys are not used in wallet mode.' }
       : null,
     gamma: { netuid: RELIQUARY_NETUID, serviceHotkey: config.gamma.receiver, rpcOrigin: new URL(config.gamma.rpcUrl).origin },
   };

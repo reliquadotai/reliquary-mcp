@@ -64,7 +64,7 @@ test('wallet mode loads an sr25519 hotkey from secretSeed and reports only its p
       const connection = result.structuredContent.data;
       assert.equal(connection.authentication, 'btauth/1');
       assert.deepEqual({ ...connection.wallet, note: undefined }, { mode: 'btauth/1', hotkey: config.wallet.signer.ss58, crypto: 'sr25519',
-        receiver: DEFAULT_GAMMA_RECEIVER, netuid: 81, scopes: 'all', note: undefined });
+        receiver: DEFAULT_GAMMA_RECEIVER, netuid: 81, scopes: ['orders', 'evaluations'], note: undefined });
       assert.deepEqual(connection.credentialScopes, []);
       assertNoSecret(JSON.stringify(result), data);
       assertNoSecret(JSON.stringify(await session.client.listTools()), data);
@@ -186,17 +186,50 @@ test('wallet mode signs every scope with btauth/1, never sends a bearer key, and
     const session = await memory(config, api);
     try {
       const names = (await session.client.listTools()).tools.map(tool => tool.name);
-      for (const name of ['reliquary_resources_list', 'reliquary_training_balance', 'reliquary_generation_order', 'reliquary_batch_upload', 'reliquary_batch_files',
-        'reliquary_gamma_balance', 'reliquary_gamma_fund_plan', 'bittensor_services', 'bittensor_call']) assert.ok(names.includes(name), name);
-      const read = await session.client.callTool({ name: 'reliquary_jobs_capabilities', arguments: {} });
+      for (const name of ['reliquary_generation_order', 'reliquary_generation_balance', 'reliquary_batch_upload', 'reliquary_batch_files', 'reliquary_evaluation_quote',
+        'reliquary_evaluation_order', 'reliquary_evaluation_balance', 'reliquary_gamma_balance', 'reliquary_gamma_fund_plan', 'bittensor_services', 'bittensor_call']) assert.ok(names.includes(name), name);
+      const read = await session.client.callTool({ name: 'reliquary_evaluation_balance', arguments: {} });
       assert.equal(read.isError, undefined, JSON.stringify(read));
       assert.equal(seen.at(-1).caller.hotkey, config.wallet.signer.ss58);
     } finally { await session.close(); }
     const readOnly = await memory(loadConfig({ RELIQUARY_HOTKEY_FILE: await dir.write('reader', keyfile(SR)) }));
     try {
       const names = (await readOnly.client.listTools()).tools.map(tool => tool.name);
-      assert.ok(names.includes('reliquary_resources_list') && !names.includes('reliquary_generation_order') && !names.includes('bittensor_call'));
+      assert.ok(names.includes('reliquary_evaluations') && !names.includes('reliquary_generation_order') && !names.includes('bittensor_call'));
     } finally { await readOnly.close(); }
+  } finally { await dir.close(); }
+});
+
+// Reliquary opens only orders (Batch) and evaluations to hotkey accounts: a signed request to training, CPU jobs
+// or saved resources is refused whatever the hotkey has paid (404 not_available, 401 or 403), so wallet mode must
+// not offer those tools.
+test('wallet mode offers only the scopes a hotkey account can use', async () => {
+  const dir = await walletDir();
+  try {
+    const wallet = loadConfig({ RELIQUARY_HOTKEY_FILE: await dir.write('scoped', keyfile(SR)), RELIQUARY_ENABLE_WRITES: 'true' });
+    const keyed = loadConfig({ RELIQUARY_RESOURCES_KEY: 'rlq_' + 'a'.repeat(48), RELIQUARY_ORDERS_KEY: 'rlq_' + 'b'.repeat(48),
+      RELIQUARY_EVALUATIONS_KEY: 'rlq_' + 'c'.repeat(48), RELIQUARY_TRAINING_KEY: 'rlq_' + 'd'.repeat(48), RELIQUARY_ENABLE_WRITES: 'true' });
+    const refused = ['reliquary_jobs_capabilities', 'reliquary_job_submit', 'reliquary_job_control', 'reliquary_resources_list', 'reliquary_resource_create',
+      'reliquary_training_draft_create', 'reliquary_training_capabilities', 'reliquary_training_upload', 'reliquary_training_start', 'reliquary_training_balance',
+      'reliquary_affine_pilot_status', 'reliquary_affine_request_upload'];
+    const byName = new Map(operations.map(op => [op.name, op]));
+    const session = await memory(wallet);
+    try {
+      const names = (await session.client.listTools()).tools.map(tool => tool.name);
+      for (const name of refused) assert.ok(!names.includes(name), `${name} is refused to hotkey accounts`);
+      for (const name of names.filter(name => byName.has(name)))
+        assert.ok([undefined, 'orders', 'evaluations'].includes(byName.get(name).scope), `${name} has scope ${byName.get(name).scope}`);
+      for (const name of ['reliquary_evaluation_quote', 'reliquary_evaluation_order', 'reliquary_evaluation_cancel', 'reliquary_batch_quote', 'reliquary_batch_order',
+        'reliquary_generation_order_get', 'reliquary_generation_balance', 'reliquary_batch_download']) assert.ok(names.includes(name), name);
+      const connection = (await session.client.callTool({ name: 'reliquary_connection', arguments: {} })).structuredContent.data;
+      assert.deepEqual(new Set(['reliquary_connection', ...connection.tools]), new Set(names), 'the connection lists exactly the registered tools');
+      assert.deepEqual(connection.wallet.scopes, ['orders', 'evaluations']);
+    } finally { await session.close(); }
+    const keys = await memory(keyed);
+    try {
+      const names = (await keys.client.listTools()).tools.map(tool => tool.name);
+      for (const name of refused) assert.ok(names.includes(name), `${name} stays available with workspace keys`);
+    } finally { await keys.close(); }
   } finally { await dir.close(); }
 });
 
