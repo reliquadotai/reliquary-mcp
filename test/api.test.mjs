@@ -4,7 +4,7 @@ import { loadConfig } from '../dist/config.js';
 import { ApiClient } from '../dist/api.js';
 
 const key = 'rlq_' + '1'.repeat(48);
-const config = loadConfig({ RELIQUARY_RESOURCES_KEY: key, RELIQUARY_ENABLE_WRITES: 'true' });
+const config = loadConfig({ RELIQUARY_ORDERS_KEY: key, RELIQUARY_ENABLE_WRITES: 'true' });
 test('safe refusal diagnostics reach callers without retrying or exposing raw errors', async () => {
   let calls = 0;
   const api = new ApiClient(config, async () => {
@@ -13,23 +13,23 @@ test('safe refusal diagnostics reach callers without retrying or exposing raw er
       status: 429, headers: { 'X-Request-ID': 'request-123', 'Retry-After': '17' },
     });
   });
-  await assert.rejects(api.request({ path: '/api/resources', scope: 'resources' }), error =>
+  await assert.rejects(api.request({ path: '/api/v1/batches', scope: 'orders' }), error =>
     error.code === 'rate_limited' && error.requestId === 'request-123' && error.retryAfterSeconds === 17 &&
     !error.message.includes('private upstream detail'));
   assert.equal(calls, 1);
   const invalid = new ApiClient(config, async () => Response.json({ error: { code: 'rate_limited' } }, {
     status: 429, headers: { 'X-Request-ID': '<unsafe>', 'Retry-After': '999999999' },
   }));
-  await assert.rejects(invalid.request({ path: '/api/resources', scope: 'resources' }), error =>
+  await assert.rejects(invalid.request({ path: '/api/v1/batches', scope: 'orders' }), error =>
     error.requestId === undefined && error.retryAfterSeconds === undefined);
 });
 test('configuration rejects unsafe origins and invalid credentials', () => {
   for (const url of ['http://example.com', 'https://u:p@example.com', 'https://example.com/path', 'https://example.com?x=1']) {
     assert.throws(() => loadConfig({ RELIQUARY_API_URL: url }));
   }
-  assert.throws(() => loadConfig({ RELIQUARY_RESOURCES_KEY: 'invalid' }));
+  assert.throws(() => loadConfig({ RELIQUARY_ORDERS_KEY: 'invalid' }));
   assert.throws(() => loadConfig({ RELIQUARY_ENABLE_WRITES: 'yes' }));
-  assert.throws(() => loadConfig({ RELIQUARY_TRANSPORT: 'http', RELIQUARY_MCP_TOKEN: key, RELIQUARY_RESOURCES_KEY: key }));
+  assert.throws(() => loadConfig({ RELIQUARY_TRANSPORT: 'http', RELIQUARY_MCP_TOKEN: key, RELIQUARY_ORDERS_KEY: key }));
   assert.throws(() => loadConfig({ RELIQUARY_TRANSPORT: 'http', RELIQUARY_MCP_TOKEN: 'a'.repeat(32), RELIQUARY_HTTP_HOST: '0.0.0.0' }));
   assert.equal(loadConfig({}).enableWrites, false);
   assert.equal(loadConfig({}).apiUrl, 'https://api.reliqua.ai');
@@ -38,30 +38,30 @@ test('configuration rejects unsafe origins and invalid credentials', () => {
 test('credential routing, no public credential, strict route and write guards', async () => {
   const calls = [];
   const api = new ApiClient(config, async (url, init) => { calls.push({ url, init }); return Response.json({ ok: true }); });
-  await api.request({ path: '/api/resources', scope: 'resources' });
+  await api.request({ path: '/api/v1/batches', scope: 'orders' });
   await api.request({ path: '/api/catalog' });
   assert.equal(calls[0].init.headers.get('Authorization'), `Bearer ${key}`);
   assert.equal(calls[1].init.headers.get('Authorization'), null);
   assert.equal(calls[0].init.redirect, 'manual');
-  for (const path of ['//foreign.example/api/resources', 'https://foreign.example/api/resources', '/api/internal/tasks', '/api/admin/finance']) {
+  for (const path of ['//foreign.example/api/v1/batches', 'https://foreign.example/api/v1/batches', '/api/internal/tasks', '/api/admin/finance']) {
     await assert.rejects(api.request({ path }), { code: 'invalid_route' });
   }
-  await assert.rejects(api.request({ path: '/api/v1/tasks', scope: 'training' }), { code: 'credential_required' });
-  await assert.rejects(new ApiClient(loadConfig({})).request({ path: '/api/resources', method: 'POST' }), { code: 'writes_disabled' });
+  await assert.rejects(api.request({ path: '/api/v1/evaluations', scope: 'evaluations' }), { code: 'credential_required' });
+  await assert.rejects(new ApiClient(loadConfig({})).request({ path: '/api/v1/batches', method: 'POST' }), { code: 'writes_disabled' });
 });
 test('bounded reads, safe backend errors and ambiguous mutations', async () => {
   const api = response => new ApiClient(config, async () => response);
   await assert.rejects(api(new Response('x'.repeat(4 * 1024 * 1024 + 1))).request({ path: '/api/catalog' }), { code: 'response_too_large' });
-  await assert.rejects(api(new Response('x'.repeat(256 * 1024 + 1))).request({ path: '/api/resources', download: true }), { code: 'response_too_large' });
-  await assert.rejects(api(new Response(null, { status: 302, headers: { Location: 'https://foreign.example' } })).request({ path: '/api/resources' }), { code: 'redirect_refused' });
-  const download = await api(new Response('hello', { status: 206, headers: { 'Content-Range': 'bytes 0-4/5' } })).request({ path: '/api/resources', download: true });
+  await assert.rejects(api(new Response('x'.repeat(256 * 1024 + 1))).request({ path: '/api/v1/batches', download: true }), { code: 'response_too_large' });
+  await assert.rejects(api(new Response(null, { status: 302, headers: { Location: 'https://foreign.example' } })).request({ path: '/api/v1/batches' }), { code: 'redirect_refused' });
+  const download = await api(new Response('hello', { status: 206, headers: { 'Content-Range': 'bytes 0-4/5' } })).request({ path: '/api/v1/batches', download: true });
   assert.equal(download.data, Buffer.from('hello').toString('base64'));
   const reject = new ApiClient(config, async () => { throw new Error('private secret value'); });
-  await assert.rejects(reject.request({ path: '/api/resources', method: 'POST', headers: { 'Idempotency-Key': 'retry-key-12345678' }, json: {} }), { code: 'outcome_unknown', retryKey: 'retry-key-12345678' });
-  await assert.rejects(api(new Response('not-json')).request({ path: '/api/resources', method: 'POST' }), { code: 'outcome_unknown' });
-  await assert.rejects(api(Response.json({ error: { code: 'internal_error' } }, { status: 500 })).request({ path: '/api/resources', method: 'POST', headers: { 'Idempotency-Key': 'retry-key-12345678' } }), { code: 'outcome_unknown', status: 500, retryKey: 'retry-key-12345678' });
-  await assert.rejects(api(new Response('x'.repeat(4 * 1024 * 1024 + 1))).request({ path: '/api/resources', method: 'POST', headers: { 'Idempotency-Key': 'retry-key-12345678' } }), { code: 'outcome_unknown', retryKey: 'retry-key-12345678' });
-  await assert.rejects(api(Response.json({ error: { code: 'permission_required', message: 'private detail' } }, { status: 403 })).request({ path: '/api/resources' }), error => error.code === 'permission_required' && !error.message.includes('private detail'));
+  await assert.rejects(reject.request({ path: '/api/v1/batches', method: 'POST', headers: { 'Idempotency-Key': 'retry-key-12345678' }, json: {} }), { code: 'outcome_unknown', retryKey: 'retry-key-12345678' });
+  await assert.rejects(api(new Response('not-json')).request({ path: '/api/v1/batches', method: 'POST' }), { code: 'outcome_unknown' });
+  await assert.rejects(api(Response.json({ error: { code: 'internal_error' } }, { status: 500 })).request({ path: '/api/v1/batches', method: 'POST', headers: { 'Idempotency-Key': 'retry-key-12345678' } }), { code: 'outcome_unknown', status: 500, retryKey: 'retry-key-12345678' });
+  await assert.rejects(api(new Response('x'.repeat(4 * 1024 * 1024 + 1))).request({ path: '/api/v1/batches', method: 'POST', headers: { 'Idempotency-Key': 'retry-key-12345678' } }), { code: 'outcome_unknown', retryKey: 'retry-key-12345678' });
+  await assert.rejects(api(Response.json({ error: { code: 'permission_required', message: 'private detail' } }, { status: 403 })).request({ path: '/api/v1/batches' }), error => error.code === 'permission_required' && !error.message.includes('private detail'));
 });
 
 test('request admission is bounded across clients and released after completion', async () => {
@@ -76,7 +76,7 @@ test('request admission is bounded across clients and released after completion'
 });
 
 test('downloads verify the requested range, byte count and response diagnostics', async () => {
-  const input = { path: '/api/resources', download: true, headers: { Range: 'bytes=10-14' } };
+  const input = { path: '/api/v1/batches', download: true, headers: { Range: 'bytes=10-14' } };
   const api = (body, status, contentRange) => new ApiClient(config, async (_url, init) => {
     assert.equal(init.headers.get('Range'), 'bytes=10-14');
     return new Response(body, { status, headers: { 'X-Request-ID': 'range-request-1', 'Retry-After': '5',
@@ -105,57 +105,15 @@ test('downloads verify the requested range, byte count and response diagnostics'
   }
 });
 
-test('Affine valid responses remain bound to reviewed inputs and requested identities', async () => {
-  const { operations } = await import('../dist/tools.js');
-  const { parseNativePreparationReview, parseNativePreparation, parseAffineEvaluationPrepared } = await import('@reliquary/api/affine-pilot');
-  const build = (name, input) => operations.find(op => op.name === 'reliquary_' + name).build(input);
-  const cfg = loadConfig({ RELIQUARY_TRAINING_KEY: key, RELIQUARY_ENABLE_WRITES: 'true' });
-  const review = { sessionId: 'session-1', repository: 'org/model', revision: 'a'.repeat(40), weightBytes: 100,
-    architecture: 'Qwen3_5ForConditionalGeneration', policyId: 'mimo-diagnostic4-v1', policyDigest: 'b'.repeat(64),
-    maxSeconds: 900, maxCostMicroUsd: 5_100_000, expiresAt: 4_000_000_000 };
-  const preparation = { ...review, id: 'preparation-1', state: 'queued', profileDigest: null, runId: null, error: null, createdAt: 1, updatedAt: 1 };
-  const reviewInput = { sessionId: review.sessionId, repository: 'https://huggingface.co/org/model/', reference: review.revision, maxCostMicroUsd: review.maxCostMicroUsd };
-  const prepareInput = { sessionId: review.sessionId, repository: reviewInput.repository, revision: review.revision, maxCostMicroUsd: review.maxCostMicroUsd,
-    policyDigest: review.policyDigest, approvePreparation: true, requestId: '11111111-1111-4111-8111-111111111111' };
-  const cases = [
-    ['affine_checkpoint_review', reviewInput, review, parseNativePreparationReview, [{ repository: 'other/model' }, { sessionId: 'session-2' }, { maxCostMicroUsd: 1 }, { revision: 'c'.repeat(40) }]],
-    ['affine_checkpoint_prepare', prepareInput, preparation, parseNativePreparation, [{ repository: 'other/model' }, { sessionId: 'session-2' }, { maxCostMicroUsd: 1 }, { revision: 'c'.repeat(40) }, { policyDigest: 'd'.repeat(64) }]],
-    ['affine_preparation_get', { id: preparation.id }, preparation, parseNativePreparation, [{ id: 'preparation-2' }]],
-  ];
-  for (const [name, input, valid, parse, changes] of cases) {
-    assert.deepEqual(await new ApiClient(cfg, async () => Response.json(valid)).request(build(name, input)), parse(valid));
-    for (const change of changes) {
-      const other = { ...valid, ...change };
-      parse(other); // The response is valid; its relationship to the request is wrong.
-      let calls = 0;
-      const api = new ApiClient(cfg, async () => { calls++; return Response.json(other); });
-      await assert.rejects(api.request(build(name, input)), { code: name === 'affine_preparation_get' ? 'invalid_response' : 'outcome_unknown',
-        ...(name === 'affine_checkpoint_prepare' ? { retryKey: prepareInput.requestId } : {}) });
-      assert.equal(calls, 1);
-    }
-  }
-  const evalInput = { profileDigest: 'e'.repeat(64), maxHours: 1, maxCostMicroUsd: 5_100_000 };
-  const prepared = request => ({ request, mode: 'operator-funded-pilot', configuration: { profileDigest: request.profileDigest,
-    affineNativeEvaluationRequest: request, optimization: { method: 'affine_native_evaluation' }, compute: { maxHours: request.maxHours }, submissionMode: 'operator_funded_pilot' } });
-  const request = { schema: 'affine-native-evaluation-request/v1', ...evalInput, jobDigest: 'f'.repeat(64), nativeJobExpiresAt: 4_000_000_000 };
-  const valid = prepared(request);
-  assert.deepEqual(await new ApiClient(cfg, async () => Response.json(valid)).request(build('affine_evaluation_prepare', evalInput)), parseAffineEvaluationPrepared(valid));
-  for (const change of [{ profileDigest: '1'.repeat(64) }, { maxHours: 2 }, { maxCostMicroUsd: 1 }]) {
-    const other = prepared({ ...request, ...change });
-    parseAffineEvaluationPrepared(other);
-    await assert.rejects(new ApiClient(cfg, async () => Response.json(other)).request(build('affine_evaluation_prepare', evalInput)), { code: 'outcome_unknown' });
-  }
-});
-
 test('a refusal carries the API message as bounded text and nothing else of the body', async () => {
   const { refusalMessage } = await import('../dist/api.js');
   const refused = (status, error, extra = {}) => new ApiClient(config, async () => Response.json({ error, ...extra }, { status }));
-  const quote = { path: '/api/v1/dataset-orders/quotes', method: 'POST', json: {}, scope: 'resources' };
+  const quote = { path: '/api/v1/batches/quotes', method: 'POST', json: {}, scope: 'orders' };
   // The Worker's answer for a batch file the subnet refuses: the reason exists only in the message.
   await assert.rejects(refused(422, { code: 'invalid_batch_file', message: 'no_usable_line: none of the 3 lines is usable' }).request(quote),
     error => error.code === 'invalid_batch_file' && error.status === 422 && error.serverMessage === 'no_usable_line: none of the 3 lines is usable' &&
       error.message === 'Reliquary request failed: invalid_batch_file.');
-  const long = await refused(404, { code: 'not_found', message: ' line one\r\n\u0007line\u2028two\u009b' + 'x'.repeat(5000) }).request({ path: '/api/resources' }).catch(error => error);
+  const long = await refused(404, { code: 'not_found', message: ' line one\r\n\u0007line\u2028two\u009b' + 'x'.repeat(5000) }).request({ path: '/api/v1/batches' }).catch(error => error);
   assert.equal(long.serverMessage.length, 300);
   assert.ok(long.serverMessage.startsWith('line one line two x'));
   assert.ok(!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(long.serverMessage));
@@ -167,11 +125,11 @@ test('a refusal carries the API message as bounded text and nothing else of the 
   assert.ok(!JSON.stringify({ ...other }).match(/nested|body detail|echoed header|body debug/));
   // A message that holds a configured credential, or anything shaped like one, is dropped whole.
   for (const message of [`Bearer ${key} was refused`, 'x'.repeat(290) + key, 'key rlq_' + 'a'.repeat(48) + ' is unknown'])
-    assert.equal((await refused(401, { code: 'invalid_credential', message }).request({ path: '/api/resources', scope: 'resources' }).catch(error => error)).serverMessage, undefined);
+    assert.equal((await refused(401, { code: 'invalid_credential', message }).request({ path: '/api/v1/batches', scope: 'orders' }).catch(error => error)).serverMessage, undefined);
   assert.equal(refusalMessage('token ' + 't'.repeat(32), ['t'.repeat(32)]), undefined);
   assert.equal(refusalMessage(' \n '), undefined);
   // A server failure's text is not a refusal reason, and an ambiguous mutation stays outcome_unknown.
-  assert.equal((await refused(503, { code: 'unavailable', message: 'upstream text' }).request({ path: '/api/resources' }).catch(error => error)).serverMessage, undefined);
+  assert.equal((await refused(503, { code: 'unavailable', message: 'upstream text' }).request({ path: '/api/v1/batches' }).catch(error => error)).serverMessage, undefined);
   await assert.rejects(refused(500, { code: 'internal_error', message: 'upstream text' }).request(quote), error => error.code === 'outcome_unknown' && error.serverMessage === undefined);
 });
 

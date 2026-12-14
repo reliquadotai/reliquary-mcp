@@ -52,8 +52,7 @@ export function registerBatchTools(server: McpServer, config: Config, api: ApiCl
   const offered = new Set(availableBatchTools(config).map(tool => tool.name));
   const transport = () => deps.transport ?? createGenerationTransport({ origin: config.apiUrl, timeoutMs: config.timeoutMs, ...orderTransportAuth(config) });
   const order = async (orderId: string, signal?: AbortSignal) =>
-    (await api.request({ ...generationRequests('key').detail(orderId), scope: 'orders', generationResponse: 'order', generationExpected: { id: orderId } }, signal))
-      ['order'] as GenerationOrderDetail;
+    await api.request({ ...generationRequests('key').detail(orderId), scope: 'orders', generationResponse: 'order', generationExpected: { id: orderId } }, signal) as unknown as GenerationOrderDetail;
 
   if (offered.has('reliquary_batch_upload'))
     server.registerTool('reliquary_batch_upload', {
