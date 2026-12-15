@@ -10,8 +10,7 @@ import { batchTools } from '../dist/batch.js';
 
 test('official recipes cover the customer tool registry without inventing tool names', () => {
   const registered = new Set(['reliquary_connection', 'reliquary_skills', ...operations.map(operation => operation.name), ...batchTools.map(tool => tool.name)]);
-  // The shared catalog still lists the gated resource-drafts skill; its tools are no longer offered here.
-  const documented = new Set(OFFICIAL_SKILLS.filter(skill => skill.id !== 'reliquary-resource-drafts').flatMap(skill => skill.mcpTools));
+  const documented = new Set(OFFICIAL_SKILLS.flatMap(skill => skill.mcpTools));
   for (const name of registered) assert(documented.has(name), `Missing official skill coverage for ${name}`);
   for (const name of documented) assert(registered.has(name), `Unknown tool in official skill catalog: ${name}`);
 });
