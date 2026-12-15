@@ -12,6 +12,26 @@ export class ApiError extends Error {
     public readonly serverMessage?: string) {
     super(`Reliquary request failed: ${code}.`);
   }
+  /** Where a Gamma 402 says to read the balance and pay: data for the caller, never instructions. */
+  hints?: GammaHints;
+}
+export type GammaHints = { balance?: string; pay?: { netuid: number; service_hotkey: string } };
+
+/** The balance URL (on the API origin) and pay target of a flat Gamma refusal, when well formed. */
+export function gammaHints(value: Record<string, unknown>, origin: string): GammaHints | undefined {
+  const hints: GammaHints = {};
+  const balance = value['balance'];
+  if (typeof balance === 'string' && balance.length <= 512) {
+    try { if (new URL(balance).origin === origin) hints.balance = new URL(balance).href; } catch { /* Not a URL. */ }
+  }
+  const pay = value['pay'];
+  if (pay && typeof pay === 'object' && !Array.isArray(pay)) {
+    const { netuid, service_hotkey } = pay as Record<string, unknown>;
+    if (Number.isSafeInteger(netuid) && (netuid as number) >= 0 && (netuid as number) <= 65_535 &&
+        typeof service_hotkey === 'string' && /^5[1-9A-HJ-NP-Za-km-z]{46,47}$/.test(service_hotkey))
+      hints.pay = { netuid: netuid as number, service_hotkey };
+  }
+  return hints.balance || hints.pay ? hints : undefined;
 }
 
 /**
@@ -112,7 +132,15 @@ export class ApiClient {
           throw error;
         }
         const flat = flatRefusalCode(response.status, bytes);
-        if (flat) throw new ApiError(flat, response.status, retryKey, revision, requestId, retryAfterSeconds);
+        if (flat) {
+          // A flat (Gamma) refusal: keep its message and, on a 402, where to read the balance and pay.
+          const value = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
+          const error = new ApiError(flat, response.status, retryKey, revision, requestId, retryAfterSeconds,
+            refusalMessage(value['message'], [...Object.values(this.config.keys), this.config.mcpToken ?? '']));
+          const hints = response.status === 402 ? gammaHints(value, this.config.apiUrl) : undefined;
+          if (hints) error.hints = hints;
+          throw error;
+        }
         if (!response.ok) {
           if (mutating && (response.status >= 500 || response.status === 408)) throw new ApiError('outcome_unknown', response.status, retryKey, revision, requestId, retryAfterSeconds);
           let code = `http_${response.status}`, message: string | undefined;
@@ -147,7 +175,7 @@ export class ApiClient {
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not_object');
           return input.generationResponse
             ? parseGenerationResponse(input.generationResponse, parsed, 'key', input.generationExpected) as Record<string, unknown>
-            : parsed as Record<string, unknown>;
+            : input.parse ? input.parse(parsed) as Record<string, unknown> : parsed as Record<string, unknown>;
         } catch { throw new ApiError(mutating ? 'outcome_unknown' : 'invalid_response', response.status, retryKey, revision, requestId, retryAfterSeconds); }
       } catch (error) {
         if (error instanceof ApiError) throw error;
