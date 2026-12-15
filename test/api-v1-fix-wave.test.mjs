@@ -15,7 +15,7 @@ const CUSTOMER = `customer:6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f/support-tickets@
 const SERVICE = '5H47sFL6bGi3xPLzKpHxFqjBnmRZkQh4gk5jzkCeNXn4wdDa';
 const page = (data, next = null) => ({ object: 'list', data, has_more: next !== null, next_cursor: next });
 const model = {
-  object: 'model', id: 'qwen3-8b', label: 'Qwen3 8B', architecture: 'Qwen3ForCausalLM', params_b: 8,
+  object: 'model', id: 'qwen3-8b', label: 'Qwen3 8B', architecture: 'Qwen3ForCausalLM', params_b: { total: 8.2, active: 8.2 },
   bases: [{ repo: 'Qwen/Qwen3-8B', revision: REVISION }], tasks: { batch: 'open', eval: 'open', agentic: 'closed', rl_tinker: 'closed', rl_full: 'closed' },
   prices: { batch: { input_usd_per_mtok: 0.03, output_usd_per_mtok: 0.12 } },
 };
@@ -35,7 +35,7 @@ test('models and environments are public paged reads parsed by the shared packag
     if (url.pathname === '/api/v1/models') return Response.json(page([model], 'eyJrIjoicXdlbiJ9'));
     return Response.json(page([
       { object: 'environment', id: 'gsm8k', source: 'catalog', name: 'gsm8k', kind: 'single_turn', uses: ['batch'], batch: { pinned: null, catalog: [] } },
-      { object: 'environment', id: CUSTOMER, source: 'customer', name: 'support-tickets', kind: 'single_turn', uses: ['batch'] },
+      { object: 'environment', id: CUSTOMER, source: 'customer', name: 'support-tickets', kind: null, uses: ['batch'] },
     ]));
   });
   const client = await session(api);
@@ -44,9 +44,11 @@ test('models and environments are public paged reads parsed by the shared packag
     for (const name of ['reliquary_models', 'reliquary_environments', 'reliquary_batch_input_files']) assert.ok(names.includes(name), name);
     const models = await client.callTool({ name: 'reliquary_models', arguments: { limit: 1 } });
     assert.equal(models.structuredContent.data.data[0].tasks.batch, 'open');
+    assert.deepEqual(models.structuredContent.data.data[0].params_b, { total: 8.2, active: 8.2 });
     assert.equal(models.structuredContent.data.next_cursor, 'eyJrIjoicXdlbiJ9');
     const envs = await client.callTool({ name: 'reliquary_environments', arguments: { task: 'batch', source: 'catalog', limit: 100, cursor: 'abc_DEF-1' } });
     assert.deepEqual(envs.structuredContent.data.data.map(e => e.id), ['gsm8k', CUSTOMER]);
+    assert.equal(envs.structuredContent.data.data[1].kind, null);
     assert.deepEqual(seen, [['/api/v1/models?limit=1', false], ['/api/v1/environments?source=catalog&task=batch&limit=100&cursor=abc_DEF-1', false]]);
     assert.equal((await client.callTool({ name: 'reliquary_environments', arguments: { task: 'train' } })).isError, true);
     assert.equal(seen.length, 2);
