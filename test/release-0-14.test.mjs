@@ -56,10 +56,10 @@ const liveCatalog = { object: 'batch_catalog', ordering: 'pilot', any_model_orde
 test('the MCP runtime reports its package version and retains the pinned API', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(version, pkg.version);
-  assert.equal(pkg.dependencies['@reliquary/api'], 'file:vendor/api-client-0.14.0.tgz');
-  assert.ok(pkg.files.includes('vendor/api-client-0.14.0.tgz'));
+  assert.equal(pkg.dependencies['@reliquary/api'], 'file:vendor/api-client-0.14.1.tgz');
+  assert.ok(pkg.files.includes('vendor/api-client-0.14.1.tgz'));
   const api = JSON.parse(await readFile(new URL('../node_modules/@reliquary/api/package.json', import.meta.url), 'utf8'));
-  assert.equal(api.version, '0.14.0');
+  assert.equal(api.version, '0.14.1');
   assert.ok(OFFICIAL_SKILLS.some(skill => skill.id === 'reliquary-evaluation-file'));
 });
 
