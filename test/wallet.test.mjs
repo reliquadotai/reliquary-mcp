@@ -166,17 +166,15 @@ test('wallet mode signs every scope with btauth/1, never sends a bearer key, and
       const signed = headers.has('X-Bittensor-Signature');
       const caller = signed ? await verify({ method: init.method, url: url.href, headers }, initBody(init)) : null;
       seen.push({ path: url.pathname, method: init.method, caller });
-      return Response.json(url.pathname.endsWith('/capabilities') ? { schema_version: 1, workloads: [{ kind: 'dataset_validation', input_formats: ['instruction', 'preference', 'corpus'],
-        execution: 'cpu', attempts_supported: true, controls: ['pause', 'resume', 'cancel'], can_submit: true, reason: null, enrolled_workers: 0, live_workers: 0,
-        qualified_workers: 0, queued_jobs: 0, running_jobs: 0, oldest_queued_at: null }] } : { ok: true });
+      return Response.json({ ok: true });
     });
     const op = name => operations.find(o => o.name === 'reliquary_' + name);
-    for (const [name, args] of [['resources_list', {}], ['generation_balance', {}], ['evaluation_balance', {}], ['training_balance', {}],
-      ['resource_create', { kind: 'training', name: 'Draft', config: { schemaVersion: 2 }, idempotencyKey: 'stable_request_key_123456' }]]) {
+    for (const [name, args] of [['generation_balance', {}], ['evaluation_balance', {}],
+      ['evaluation_quote', { model: 'org/model', revision: 'a'.repeat(40), envs: [{ env: 'verifiers:aime25', set_id: 'verifiers-aime25-r0-n30', problems: 2, samples: 1 }], max_new_tokens: 64, thinking: false }]]) {
       await api.request(op(name).build(args));
       assert.equal(seen.at(-1).caller?.hotkey, config.wallet.signer.ss58, name);
     }
-    assert.deepEqual(new Set(['resources', 'orders', 'evaluations', 'training']), new Set(['resources_list', 'generation_balance', 'evaluation_balance', 'training_balance'].map(n => op(n).scope)));
+    assert.deepEqual(new Set(['orders', 'evaluations']), new Set(['generation_balance', 'evaluation_balance'].map(n => op(n).scope)));
     assert.equal(seen.at(-1).method, 'POST');
     await api.request(op('catalog').build({}));
     assert.equal(seen.at(-1).caller, null, 'public reads carry no signature');
@@ -200,23 +198,20 @@ test('wallet mode signs every scope with btauth/1, never sends a bearer key, and
   } finally { await dir.close(); }
 });
 
-// Reliquary opens only orders (Batch) and evaluations to hotkey accounts: a signed request to training, CPU jobs
-// or saved resources is refused whatever the hotkey has paid (404 not_available, 401 or 403), so wallet mode must
-// not offer those tools.
+// Reliquary opens only orders (Batch) and evaluations to hotkey accounts; this server offers no other scope.
 test('wallet mode offers only the scopes a hotkey account can use', async () => {
   const dir = await walletDir();
   try {
     const wallet = loadConfig({ RELIQUARY_HOTKEY_FILE: await dir.write('scoped', keyfile(SR)), RELIQUARY_ENABLE_WRITES: 'true' });
-    const keyed = loadConfig({ RELIQUARY_RESOURCES_KEY: 'rlq_' + 'a'.repeat(48), RELIQUARY_ORDERS_KEY: 'rlq_' + 'b'.repeat(48),
-      RELIQUARY_EVALUATIONS_KEY: 'rlq_' + 'c'.repeat(48), RELIQUARY_TRAINING_KEY: 'rlq_' + 'd'.repeat(48), RELIQUARY_ENABLE_WRITES: 'true' });
-    const refused = ['reliquary_jobs_capabilities', 'reliquary_job_submit', 'reliquary_job_control', 'reliquary_resources_list', 'reliquary_resource_create',
-      'reliquary_training_draft_create', 'reliquary_training_capabilities', 'reliquary_training_upload', 'reliquary_training_start', 'reliquary_training_balance',
-      'reliquary_affine_pilot_status', 'reliquary_affine_request_upload'];
+    const keyed = loadConfig({ RELIQUARY_ORDERS_KEY: 'rlq_' + 'b'.repeat(48), RELIQUARY_EVALUATIONS_KEY: 'rlq_' + 'c'.repeat(48),
+      RELIQUARY_RESOURCES_KEY: 'rlq_' + 'a'.repeat(48), RELIQUARY_TRAINING_KEY: 'rlq_' + 'd'.repeat(48), RELIQUARY_ENABLE_WRITES: 'true' });
+    const refused = operations.filter(op => /^reliquary_(jobs?_|affine_|training_|resources?_)/.test(op.name));
+    assert.deepEqual(refused, [], 'no tool is registered for the scopes a hotkey cannot use');
+    assert.deepEqual(Object.keys(keyed.keys).sort(), ['evaluations', 'orders'], 'retired key variables are ignored');
     const byName = new Map(operations.map(op => [op.name, op]));
     const session = await memory(wallet);
     try {
       const names = (await session.client.listTools()).tools.map(tool => tool.name);
-      for (const name of refused) assert.ok(!names.includes(name), `${name} is refused to hotkey accounts`);
       for (const name of names.filter(name => byName.has(name)))
         assert.ok([undefined, 'orders', 'evaluations'].includes(byName.get(name).scope), `${name} has scope ${byName.get(name).scope}`);
       for (const name of ['reliquary_evaluation_quote', 'reliquary_evaluation_order', 'reliquary_evaluation_cancel', 'reliquary_batch_quote', 'reliquary_batch_order',
@@ -225,11 +220,6 @@ test('wallet mode offers only the scopes a hotkey account can use', async () => 
       assert.deepEqual(new Set(['reliquary_connection', ...connection.tools]), new Set(names), 'the connection lists exactly the registered tools');
       assert.deepEqual(connection.wallet.scopes, ['orders', 'evaluations']);
     } finally { await session.close(); }
-    const keys = await memory(keyed);
-    try {
-      const names = (await keys.client.listTools()).tools.map(tool => tool.name);
-      for (const name of refused) assert.ok(names.includes(name), `${name} stays available with workspace keys`);
-    } finally { await keys.close(); }
   } finally { await dir.close(); }
 });
 
@@ -239,10 +229,10 @@ test('batch upload and download are signed through the packaged transport in wal
   const output = Buffer.from('{"id":"r1","custom_id":"a","response":{"status_code":200},"error":null}\n'.repeat(20));
   const verify = createVerifier({ receiver: DEFAULT_GAMMA_RECEIVER, maxBodyBytes: 5 * 1024 * 1024 });
   const files = new Map(), callers = [];
-  const order = { model: 'org/model', revision: 'a'.repeat(40), input_file_id: 'file-1', prompt_count: 1, samples_per_prompt: 1, max_new_tokens: 64,
+  const order = { object: 'batch', model: 'org/model', revision: 'a'.repeat(40), input_file_id: 'file-1', prompt_count: 1, samples_per_prompt: 1, max_new_tokens: 64,
     sampling: { temperature: 1, top_p: 1, top_k: 0 }, id: 'order-1', status: 'delivered', price_usd: 1, cancel_requested: false, status_reason: null,
     needs_attention: false, progress: null, created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:00Z', finished_at: null, refunded_usd: 0,
-    deliveries: [{ delivery_id: 'dl-1', files: [{ name: 'output-00000.jsonl', size: output.length, sha256: sha(output), url: '/api/v1/dataset-orders/order-1/deliveries/dl-1/files/output-00000.jsonl' }] }] };
+    deliveries: [{ delivery_id: 'dl-1', files: [{ name: 'output-00000.jsonl', size: output.length, sha256: sha(output), url: '/api/v1/batches/order-1/deliveries/dl-1/files/output-00000.jsonl' }] }] };
   const server = createServer((request, response) => {
     const chunks = [];
     request.on('data', chunk => chunks.push(chunk));
@@ -266,8 +256,8 @@ test('batch upload and download are signed through the packaged transport in wal
         file.content = Buffer.concat(file.parts);
         return json(200, { id: 'file-1', object: 'file', bytes: file.bytes, filename: file.filename, purpose: 'batch', status: 'processed', created_at: '2030-01-01T00:00:00Z' });
       }
-      if (request.url === '/api/v1/dataset-orders/order-1') return json(200, { order });
-      if (request.url === '/api/v1/dataset-orders/order-1/deliveries/dl-1/files/output-00000.jsonl') { response.setHeader('Content-Length', String(output.length)); return response.end(output); }
+      if (request.url === '/api/v1/batches/order-1') return json(200, order);
+      if (request.url === '/api/v1/batches/order-1/deliveries/dl-1/files/output-00000.jsonl') { response.setHeader('Content-Length', String(output.length)); return response.end(output); }
       return json(404, { error: { code: 'not_found' } });
     });
   });
@@ -297,7 +287,7 @@ test('a flat Gamma refusal keeps its code, so a signed order without balance rep
     const config = loadConfig({ RELIQUARY_HOTKEY_FILE: await dir.write('reliquary', keyfile(SR)), RELIQUARY_ENABLE_WRITES: 'true' });
     let reply;
     const api = new ApiClient(config, async () => reply());
-    const order = { path: '/api/v1/dataset-orders', method: 'POST', scope: 'orders', json: { quote_id: 'quote-1' }, headers: { 'Idempotency-Key': 'stable_request_key_123456' } };
+    const order = { path: '/api/v1/batches', method: 'POST', scope: 'orders', json: { quote_id: 'quote-1' }, headers: { 'Idempotency-Key': 'stable_request_key_123456' } };
     const outcome = async request => { try { await api.request(request); return 'ok'; } catch (error) { return [error.code, error.status]; } };
     const cases = [
       [{ error: 'insufficient_balance' }, 402, order, ['insufficient_balance', 402]],

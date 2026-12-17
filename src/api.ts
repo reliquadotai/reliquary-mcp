@@ -1,10 +1,7 @@
-import { parseAffineBatchPrepared } from '@reliquary/api/affine-batches';
 import type { Config } from './config.js';
 import { flatRefusalCode, signWalletRequest } from './wallet.js';
 import type { ApiRequest } from './tools.js';
 import { parseGenerationResponse } from '@reliquary/api';
-import { parseNativePreparationCatalog, parseNativePreparationReview, parseNativePreparation, parseAffineEvaluationPrepared } from '@reliquary/api/affine-pilot';
-import { createJobsClient, JobApiError } from '@reliquary/api/jobs';
 
 const JSON_LIMIT = 4 * 1024 * 1024;
 const DOWNLOAD_LIMIT = 256 * 1024;
@@ -15,6 +12,26 @@ export class ApiError extends Error {
     public readonly serverMessage?: string) {
     super(`Reliquary request failed: ${code}.`);
   }
+  /** Where a Gamma 402 says to read the balance and pay: data for the caller, never instructions. */
+  hints?: GammaHints;
+}
+export type GammaHints = { balance?: string; pay?: { netuid: number; service_hotkey: string } };
+
+/** The balance URL (on the API origin) and pay target of a flat Gamma refusal, when well formed. */
+export function gammaHints(value: Record<string, unknown>, origin: string): GammaHints | undefined {
+  const hints: GammaHints = {};
+  const balance = value['balance'];
+  if (typeof balance === 'string' && balance.length <= 512) {
+    try { if (new URL(balance).origin === origin) hints.balance = new URL(balance).href; } catch { /* Not a URL. */ }
+  }
+  const pay = value['pay'];
+  if (pay && typeof pay === 'object' && !Array.isArray(pay)) {
+    const { netuid, service_hotkey } = pay as Record<string, unknown>;
+    if (Number.isSafeInteger(netuid) && (netuid as number) >= 0 && (netuid as number) <= 65_535 &&
+        typeof service_hotkey === 'string' && /^5[1-9A-HJ-NP-Za-km-z]{46,47}$/.test(service_hotkey))
+      hints.pay = { netuid: netuid as number, service_hotkey };
+  }
+  return hints.balance || hints.pay ? hints : undefined;
 }
 
 /**
@@ -59,38 +76,6 @@ async function boundedBody(response: Response, limit: number): Promise<Buffer> {
 export class ApiClient {
   constructor(private readonly config: Config, private readonly fetcher: typeof fetch = fetch) {}
   async request(input: ApiRequest, signal?: AbortSignal): Promise<Record<string, unknown>> {
-    if (input.jobCall) {
-      const client = createJobsClient(async (path, init = {}) => {
-        const headers: Record<string, string> = {};
-        new Headers(init.headers).forEach((value, name) => { headers[name] = value; });
-        try {
-          return await this.request({ path, scope: 'resources', jobProtocol: true,
-            ...(init.method ? { method: init.method as 'GET' | 'POST' } : {}), headers,
-            ...(typeof init.body === 'string' ? { body: init.body } : {}),
-          }, signal);
-        } catch (error) {
-          if (error instanceof ApiError) throw new JobApiError(error.code, error.code === 'server_busy' ? 429 : error.status, error.retryKey, error.revision, error.requestId, error.retryAfterSeconds);
-          throw error;
-        }
-      });
-      const call = input.jobCall;
-      try {
-        switch (call.operation) {
-          case 'capabilities': return await client.capabilities(signal) as unknown as Record<string, unknown>;
-          case 'list': return await client.list(call.page, signal) as unknown as Record<string, unknown>;
-          case 'detail': return { schema_version: 1, job: await client.detail(call.id, signal) };
-          case 'events': return await client.events(call.id, call.page, signal) as unknown as Record<string, unknown>;
-          case 'artifact': return { schema_version: 1, ...await client.artifact(call.id, call.artifactId, signal) };
-          case 'uploadInput': return { schema_version: 1, input: await client.uploadInput(call.input, call.key) };
-          case 'create': return { schema_version: 1, job: await client.create(call.input, call.key) };
-          case 'control': return { schema_version: 1, job: await client.control(call.id, call.action, call.input, call.key) };
-        }
-      } catch (error) {
-        if (error instanceof ApiError) throw error;
-        if (error instanceof JobApiError) throw new ApiError(error.code, error.status, error.requestKey, error.revision, error.requestId, error.retryAfterSeconds);
-        throw new ApiError('invalid_response');
-      }
-    }
     const method = input.method ?? 'GET';
     const mutating = method !== 'GET';
     const initialHeaders = new Headers(input.headers);
@@ -120,8 +105,7 @@ export class ApiClient {
     } else { headers.delete('Authorization'); }
     let body: string | undefined = input.body;
     if (input.json !== undefined) { body = JSON.stringify(input.json); headers.set('Content-Type', 'application/json'); }
-    if (input.jobProtocol && body !== undefined) headers.set('Content-Type', 'application/json');
-    const requestLimit = input.jobProtocol ? (url.pathname === '/api/v1/job-inputs' ? 256 * 1024 : 32 * 1024) : 5 * 1024 * 1024;
+    const requestLimit = 5 * 1024 * 1024;
     if (body !== undefined && Buffer.byteLength(body) > requestLimit) throw new ApiError('request_too_large');
     const timeout = AbortSignal.timeout(this.config.timeoutMs);
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -148,7 +132,15 @@ export class ApiClient {
           throw error;
         }
         const flat = flatRefusalCode(response.status, bytes);
-        if (flat) throw new ApiError(flat, response.status, retryKey, revision, requestId, retryAfterSeconds);
+        if (flat) {
+          // A flat (Gamma) refusal: keep its message and, on a 402, where to read the balance and pay.
+          const value = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
+          const error = new ApiError(flat, response.status, retryKey, revision, requestId, retryAfterSeconds,
+            refusalMessage(value['message'], [...Object.values(this.config.keys), this.config.mcpToken ?? '']));
+          const hints = response.status === 402 ? gammaHints(value, this.config.apiUrl) : undefined;
+          if (hints) error.hints = hints;
+          throw error;
+        }
         if (!response.ok) {
           if (mutating && (response.status >= 500 || response.status === 408)) throw new ApiError('outcome_unknown', response.status, retryKey, revision, requestId, retryAfterSeconds);
           let code = `http_${response.status}`, message: string | undefined;
@@ -181,17 +173,9 @@ export class ApiClient {
         try {
           const parsed: unknown = JSON.parse(bytes.toString('utf8'));
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not_object');
-          if (input.affineResponse) {
-            const parsers = { catalog: parseNativePreparationCatalog, review: parseNativePreparationReview, preparation: parseNativePreparation, prepared: parseAffineEvaluationPrepared, batchPrepared: parseAffineBatchPrepared };
-            const validated = parsers[input.affineResponse](parsed);
-            const bound = (['prepared', 'batchPrepared'].includes(input.affineResponse) ? (validated as ReturnType<typeof parseAffineEvaluationPrepared>).request : validated) as unknown as Record<string, unknown>;
-            if (Object.entries(input.affineExpected ?? {}).some(([key, value]) => bound[key] !== value)) throw new Error('affine_response_mismatch');
-            if (input.affineResponse === 'batchPrepared' && Number(bound.jobExpiresAt) <= Date.now() / 1000) throw new Error('expired_batch_preparation');
-            return validated as unknown as Record<string, unknown>;
-          }
           return input.generationResponse
             ? parseGenerationResponse(input.generationResponse, parsed, 'key', input.generationExpected) as Record<string, unknown>
-            : parsed as Record<string, unknown>;
+            : input.parse ? input.parse(parsed) as Record<string, unknown> : parsed as Record<string, unknown>;
         } catch { throw new ApiError(mutating ? 'outcome_unknown' : 'invalid_response', response.status, retryKey, revision, requestId, retryAfterSeconds); }
       } catch (error) {
         if (error instanceof ApiError) throw error;
