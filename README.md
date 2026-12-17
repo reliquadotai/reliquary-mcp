@@ -7,10 +7,10 @@ You need Node.js 22 or later and an MCP client that can start a local (stdio) se
 **1. Get the server.** Check whether this version is on npm:
 
 ```sh
-npm view @reliquadotai/mcp@0.14.0 version
+npm view @reliquadotai/mcp@0.14.1 version
 ```
 
-If it prints `0.14.0`, the client can start it with `npx` (step 2). If npm answers `E404`, build it from source and start `dist/index.js` with `node`:
+If it prints `0.14.1`, the client can start it with `npx` (step 2). If npm answers `E404`, build it from source and start `dist/index.js` with `node`:
 
 ```sh
 git clone https://github.com/reliquadotai/reliquary-mcp.git
@@ -26,7 +26,7 @@ npm run build
   "mcpServers": {
     "reliquary": {
       "command": "npx",
-      "args": ["-y", "@reliquadotai/mcp@0.14.0"],
+      "args": ["-y", "@reliquadotai/mcp@0.14.1"],
       "env": {
         "RELIQUARY_EVALUATIONS_KEY": "<evaluations key>",
         "RELIQUARY_ENABLE_WRITES": "false"
@@ -49,7 +49,7 @@ From source, use `"command": "node"` and `"args": ["<absolute path to the checko
 
 The hotkey then signs Batch and evaluation requests with btauth/1, paid from the gamma it spends at Reliquary (1 gamma credits 1 USD). Wallet mode runs over stdio only. To fund the hotkey, call `reliquary_gamma_fund_plan` with an amount: it returns the two btcli commands (the coldkey mints, the hotkey spends) and says whether Reliquary's service is registered on subnet 81. The chain refuses a spend at a service that is not registered, so do not spend until `btcli query services --netuid 81` lists it. See [Pay with a Bittensor hotkey](#pay-with-a-bittensor-hotkey-gamma).
 
-**3. Check the connection.** Ask the assistant to call `reliquary_connection`. It reports the version (`0.14.0`), the API origin, the authentication mode (`workspace-keys` or `btauth/1`) and the tools of this connection. `reliquary_evaluation_catalog` needs no credential and lists the sets that can be quoted. In wallet mode, `reliquary_gamma_balance` shows the hotkey's credited, used and remaining USD.
+**3. Check the connection.** Ask the assistant to call `reliquary_connection`. It reports the version (`0.14.1`), the API origin, the authentication mode (`workspace-keys` or `btauth/1`) and the tools of this connection. `reliquary_evaluation_catalog` needs no credential and lists the sets that can be quoted. In wallet mode, `reliquary_gamma_balance` shows the hotkey's credited, used and remaining USD.
 
 **4. Allow quotes and orders.** Set `RELIQUARY_ENABLE_WRITES=true` and reconnect: the quote, order and cancel tools appear. An order needs `approveExecution: true`, which should be set only after you approve the quoted price. Keep each evaluation order's quote ID, idempotency key and `client_ref`: after a lost answer or a restart, `reliquary_evaluations` with `quote_id` and `client_ref` finds the order again, and a retry with the same key cannot create a second one.
 
@@ -67,7 +67,7 @@ npm install --global ./reliquary-mcp-0.12.0.tgz
 For the public npm release, install the pinned version once it is available:
 
 ```sh
-npm install --global @reliquadotai/mcp@0.14.0
+npm install --global @reliquadotai/mcp@0.14.1
 ```
 
 When upgrading, check that `npm ls --global --depth=0 @reliquary/mcp` identifies the preview in the npm prefix you intend to use. If it does, run `npm uninstall --global @reliquary/mcp` before installing the new package. Both provide the same `reliquary-mcp` executable. Reconnect the MCP client after changing versions. To roll back, uninstall the new package and reinstall the verified preview tarball.
@@ -198,9 +198,9 @@ Generate an independent random MCP token, for example with `openssl rand -hex 32
 The default bind is `127.0.0.1:3000`. For a container or external listener, set `RELIQUARY_HTTP_HOST=0.0.0.0` and `RELIQUARY_PUBLIC_URL=https://<your-host>/mcp`. Terminate TLS at a trusted reverse proxy; preserve the approved Host header, prevent access to the internal plaintext port, disable proxy request/authorization logging, and apply proxy rate limits. Only that exact browser origin is accepted. Non-browser clients may omit Origin.
 
 ```sh
-docker build -t reliquary-mcp:0.14.0 .
+docker build -t reliquary-mcp:0.14.1 .
 docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-  --env-file=.env -p 127.0.0.1:3000:3000 reliquary-mcp:0.14.0
+  --env-file=.env -p 127.0.0.1:3000:3000 reliquary-mcp:0.14.1
 ```
 
 Configure the ignored environment file for HTTP and external container binding before this command. The image runs as an unprivileged user and contains no credentials. Dependencies and the base image digest are locked. Shutdown stops accepting requests and drains connections for up to five seconds. Upstream API requests time out after 30 seconds by default and share a process-wide admission limit of 32, including local batch transfers. Streaming downloads apply the configured deadline to response headers and remain cancellable while their bodies are written.

@@ -16,7 +16,7 @@ const SERVICE = '5H47sFL6bGi3xPLzKpHxFqjBnmRZkQh4gk5jzkCeNXn4wdDa';
 const page = (data, next = null) => ({ object: 'list', data, has_more: next !== null, next_cursor: next });
 const model = {
   object: 'model', id: 'qwen3-8b', label: 'Qwen3 8B', architecture: 'Qwen3ForCausalLM', params_b: { total: 8.2, active: 8.2 },
-  bases: [{ repo: 'Qwen/Qwen3-8B', revision: REVISION }], tasks: { batch: 'open', eval: 'open', agentic: 'closed', rl_tinker: 'closed', rl_full: 'closed' },
+  bases: [{ repo: 'Qwen/Qwen3-8B', revision: REVISION }], tasks: { batch: 'open', eval: 'open', agentic: 'closed', rl_lora: 'closed', rl_full: 'closed' },
   prices: { batch: { input_usd_per_mtok: 0.03, output_usd_per_mtok: 0.12 } },
 };
 
@@ -66,6 +66,7 @@ test('generation discovery text points at the model and environment lists', () =
   assert.match(op('generation_quote').description, /reliquary_models with tasks\.batch open/);
   assert.match(workflowText, /reliquary_models for a model whose tasks\.batch is open/);
   assert.doesNotMatch(workflowText, /Affine|CPU validation|private training/);
+  for (const operation of operations) assert.doesNotMatch(operation.description, /tinker/i, operation.name);
 });
 
 test('the uploaded batch files list pages with limit and cursor', async () => {
