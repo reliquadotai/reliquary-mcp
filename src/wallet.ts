@@ -11,9 +11,7 @@ import type { Config, CredentialScope } from './config.js';
 
 export const RELIQUARY_NETUID = 81;
 /**
- * The scopes a hotkey account can use. Reliquary opens only orders (Batch) and evaluations to hotkeys; training,
- * CPU jobs and saved resources refuse a signed request whatever the hotkey has paid, so wallet mode does not
- * offer their tools.
+ * The scopes a hotkey account can use: orders (Batch) and evaluations, the only scopes this server offers.
  */
 export const WALLET_SCOPES: readonly CredentialScope[] = ['orders', 'evaluations'];
 export const DEFAULT_GAMMA_RECEIVER = '5H47sFL6bGi3xPLzKpHxFqjBnmRZkQh4gk5jzkCeNXn4wdDa';

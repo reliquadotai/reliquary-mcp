@@ -4,15 +4,26 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { DEVELOPER_PREVIEW, OFFICIAL_SKILLS, skillInstructionsPath } from '@reliquary/api';
 import { loadConfig } from '../dist/config.js';
-import { buildServer, affineLocalToolNames } from '../dist/server.js';
+import { buildServer } from '../dist/server.js';
 import { operations } from '../dist/tools.js';
 import { batchTools } from '../dist/batch.js';
 
-test('official recipes cover the customer tool registry without inventing tool names', () => {
-  const registered = new Set(['reliquary_connection', 'reliquary_skills', ...affineLocalToolNames, ...operations.map(operation => operation.name), ...batchTools.map(tool => tool.name)]);
+// Tools the six task skills leave out on purpose: connection and skill discovery, and the public
+// monitoring, network and inventory reads. Anything new must be placed in a skill or listed here.
+const OUTSIDE_SKILLS = new Set([
+  'reliquary_connection', 'reliquary_skills', 'reliquary_catalog', 'reliquary_health', 'reliquary_readiness', 'reliquary_inventory',
+  'reliquary_network', 'reliquary_run_catalog', 'reliquary_run_monitor', 'reliquary_monitoring_health', 'reliquary_monitoring_snapshot',
+  'reliquary_monitoring_analytics', 'reliquary_monitoring_history', 'reliquary_compute_catalog',
+  'reliquary_batch_file_get', 'reliquary_batch_input_files', 'reliquary_batch_download',
+]);
+
+test('the six task skills name only registered tools and the registry has no unplaced tool', () => {
+  const registered = new Set(['reliquary_connection', 'reliquary_skills', ...operations.map(operation => operation.name), ...batchTools.map(tool => tool.name)]);
   const documented = new Set(OFFICIAL_SKILLS.flatMap(skill => skill.mcpTools));
-  for (const name of registered) assert(documented.has(name), `Missing official skill coverage for ${name}`);
+  assert.deepEqual(OFFICIAL_SKILLS.map(skill => skill.id), ['reliquary-start', 'reliquary-batch', 'reliquary-evaluations', 'reliquary-environments', 'reliquary-rl', 'reliquary-track-and-pay']);
+  assert.deepEqual(OFFICIAL_SKILLS.map(skill => skill.category), ['getting-started', 'generation', 'evaluation', 'environments', 'rl', 'account']);
   for (const name of documented) assert(registered.has(name), `Unknown tool in official skill catalog: ${name}`);
+  for (const name of registered) assert(documented.has(name) !== OUTSIDE_SKILLS.has(name), `Tool ${name} must be in exactly one of the skills or OUTSIDE_SKILLS`);
 });
 
 test('official skills are discoverable without credentials, upstream calls or write enablement', async () => {
@@ -40,7 +51,7 @@ test('official skills are discoverable without credentials, upstream calls or wr
     assert(all.skills.every(skill => skill.docsUrl === new URL(skill.docs, 'https://app.reliqua.ai').href &&
       skill.instructionsUrl === new URL(skillInstructionsPath(skill), 'https://app.reliqua.ai').href));
     assert.match(all.notice, /not live execution availability/);
-    const selected = OFFICIAL_SKILLS.find(skill => skill.id === 'reliquary-compute');
+    const selected = OFFICIAL_SKILLS.find(skill => skill.id === 'reliquary-batch');
     const one = await call({ id: selected.id });
     assert.equal(one.count, 1);
     assert.equal(one.skills[0].id, selected.id);

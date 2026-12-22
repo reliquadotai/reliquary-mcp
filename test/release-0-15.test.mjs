@@ -19,7 +19,7 @@ const config = loadConfig({ RELIQUARY_ORDERS_KEY: token, RELIQUARY_ENABLE_WRITES
 const sampling = { temperature: 0.6, top_p: 0.95, top_k: 20, max_tokens: 64, seed: 7, n: 1 };
 // A file evaluation quote as worker/dataset-any.ts publicQuote returns it.
 const evaluationQuote = {
-  quote_id: '10000000-0000-4000-8000-000000000005', price_usd: 2.925146, est_price_usd: 2.92508, est_tokens: 64, max_tokens: 128,
+  object: 'batch_quote', id: '10000000-0000-4000-8000-000000000005', price_usd: 2.925146, est_price_usd: 2.92508, est_tokens: 64, max_tokens: 128,
   eta_hours: 0.02, max_hours: 0.03, expires_at: '2026-11-10T11:43:30.000Z', model: 'Qwen/Qwen3-8B', revision: REV,
   architecture: 'Qwen3ForCausalLM', gpu_count: 1, prompt_count: 2, samples_per_prompt: 1, max_new_tokens: 64, thinking: false,
   sampling, verification: 'draw', seed: 7, input_file_id: FILE, output_format: 'parquet', line_errors: 0,
@@ -32,9 +32,9 @@ const metrics = { n_problems: 2, samples: 1, expected_rows: 2, graded_rows: 2, u
   n_problems_graded: 2, missing_problems: 0, requested_samples: 2, completed_samples: 2, graded_samples: 2, attempted_samples: null,
   tool_calls_total: null, mean_completion_tokens: 53, mean_turns: null, truncation_rate: 0.5, format_failure_rate: 0.5,
   stop_reasons: { length: 1, stop: 1 }, complete: true, 'pass@1': { value: 0.5, ci95: [0, 1] }, 'pass@k': { 1: 0.5 } };
-const url = (delivery, name) => `/api/v1/dataset-orders/${ORDER}/deliveries/${delivery}/files/${name}`;
+const url = (delivery, name) => `/api/v1/batches/${ORDER}/deliveries/${delivery}/files/${name}`;
 const order = {
-  id: ORDER, status: 'delivered', model: 'Qwen/Qwen3-8B', revision: REV, input_file_id: FILE, output_format: 'openai_jsonl',
+  object: 'batch', id: ORDER, status: 'delivered', model: 'Qwen/Qwen3-8B', revision: REV, input_file_id: FILE, output_format: 'openai_jsonl',
   verification: 'draw', seed: 7, gpu_count: 1, prompt_count: 2, samples_per_prompt: 1, max_new_tokens: 64, thinking: false, sampling,
   price_usd: 2.92513, cancel_requested: false, status_reason: null, needs_attention: false, progress: null,
   created_at: '2026-11-09T11:43:31.000Z', updated_at: '2026-11-09T11:55:51.000Z', finished_at: '2026-11-09T11:55:51.000Z',
@@ -49,17 +49,18 @@ const order = {
       { name: 'manifest.json', size: 991, sha256: null, url: url('evaluation', 'manifest.json') },
       { name: 'report.json', size: 3869, sha256: 'd'.repeat(64), url: url('evaluation', 'report.json') }] }],
 };
-const liveCatalog = { ordering: 'pilot', any_model_ordering: 'pilot', envs: [], models: [],
+const liveCatalog = { object: 'batch_catalog', ordering: 'pilot', any_model_ordering: 'pilot',
+  limits: { prompts: { max: 1000000 } }, sampling_defaults: { temperature: 0.6, top_p: 0.95, top_k: 20 }, output_formats: ['parquet', 'openai_jsonl'],
   architectures: ['Qwen3ForCausalLM', 'Qwen3_5ForCausalLM', 'Qwen3_5ForConditionalGeneration'] };
 
-test('the MCP runtime reports its package version and retains the pinned API', async () => {
+test('the MCP runtime reports its package version and pins the 0.15.0 API', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(version, pkg.version);
-  assert.equal(pkg.dependencies['@reliquary/api'], 'file:vendor/api-client-0.12.0.tgz');
-  assert.ok(pkg.files.includes('vendor/api-client-0.12.0.tgz'));
+  assert.equal(pkg.dependencies['@reliquary/api'], 'file:vendor/api-client-0.15.0.tgz');
+  assert.ok(pkg.files.includes('vendor/api-client-0.15.0.tgz'));
   const api = JSON.parse(await readFile(new URL('../node_modules/@reliquary/api/package.json', import.meta.url), 'utf8'));
-  assert.equal(api.version, '0.12.0');
-  assert.ok(OFFICIAL_SKILLS.some(skill => skill.id === 'reliquary-evaluation-file'));
+  assert.equal(api.version, '0.15.0');
+  assert.ok(OFFICIAL_SKILLS.some(skill => skill.id === 'reliquary-evaluations'));
 });
 
 test('Registry metadata identifies the same npm release and stdio transport', async () => {
@@ -103,16 +104,16 @@ test('batch quote takes an optional grader and checks it on the quote', async ()
 });
 
 test('reading an order surfaces the evaluation summary', async () => {
-  const api = new ApiClient(config, async () => Response.json({ order }));
+  const api = new ApiClient(config, async () => Response.json(order));
   const read = await api.request(op('generation_order_get').build({ id: ORDER }));
-  assert.deepEqual(read, parseGenerationResponse('order', { order }, 'key'));
-  assert.equal(read.order.purpose, 'eval');
-  assert.equal(read.order.evaluation.status, 'graded');
-  assert.equal(read.order.evaluation.summary.envs.boxed_math_v1['pass@1'].value, 0.5);
+  assert.deepEqual(read, parseGenerationResponse('order', order, 'key'));
+  assert.equal(read.purpose, 'eval');
+  assert.equal(read.evaluation.status, 'graded');
+  assert.equal(read.evaluation.summary.envs.boxed_math_v1['pass@1'].value, 0.5);
   assert.match(op('generation_order_get').description, /evaluation/);
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const server = buildServer(config, new ApiClient(config, async () => Response.json({ order })));
+  const server = buildServer(config, new ApiClient(config, async () => Response.json(order)));
   const client = new Client({ name: 'release-test', version: '1.0.0' });
   await server.connect(serverTransport);
   await client.connect(clientTransport);
@@ -122,21 +123,21 @@ test('reading an order surfaces the evaluation summary', async () => {
     assert.deepEqual(listed.structuredContent.data.evaluation, order.evaluation);
     assert.deepEqual(listed.structuredContent.data.files.filter(f => f.deliveryId === 'evaluation').map(f => f.name), ['graded.parquet', 'manifest.json', 'report.json']);
     const viaTool = await client.callTool({ name: 'reliquary_generation_order_get', arguments: { id: ORDER } });
-    assert.deepEqual(viaTool.structuredContent.data.order.evaluation, order.evaluation);
+    assert.deepEqual(viaTool.structuredContent.data.evaluation, order.evaluation);
   } finally { await client.close(); await server.close(); }
 
   const queued = { ...order, status: 'queued', finished_at: null, status_reason: 'daily_capacity_reached', deliveries: [],
     evaluation: { grader: 'boxed_math_v1', status: 'pending', complete: null, summary: null },
     queue_position: 3, estimated_start_at: '2026-11-10T00:00:00.000Z' };
-  const waiting = new ApiClient(config, async () => Response.json({ order: queued }));
-  const readWaiting = (await waiting.request(op('generation_order_get').build({ id: ORDER }))).order;
+  const waiting = new ApiClient(config, async () => Response.json(queued));
+  const readWaiting = (await waiting.request(op('generation_order_get').build({ id: ORDER })));
   assert.equal(readWaiting.queue_position, 3);
   assert.equal(readWaiting.estimated_start_at, queued.estimated_start_at);
   assert.equal(readWaiting.status_reason, 'daily_capacity_reached');
 
   const { purpose: _purpose, evaluation: _evaluation, ...batchOrder } = order;
-  const plain = new ApiClient(config, async () => Response.json({ order: batchOrder }));
-  assert.ok(!Object.hasOwn((await plain.request(op('generation_order_get').build({ id: ORDER }))).order, 'evaluation'));
+  const plain = new ApiClient(config, async () => Response.json(batchOrder));
+  assert.ok(!Object.hasOwn((await plain.request(op('generation_order_get').build({ id: ORDER }))), 'evaluation'));
 });
 
 test('the generation catalog tool keeps architectures', async () => {
@@ -168,15 +169,14 @@ test('evaluation quotes accept the namespaced environment ids of the live catalo
 });
 
 test('workflow context covers evaluations on a file and the OpenAI SDK route', () => {
-  for (const needle of ['Evaluation on a file', 'grader', 'reference', 'grading_fee_usd', 'order.evaluation', 'https://app.reliqua.ai/api/openai/v1', 'architectures', '0.12 source candidate'])
+  for (const needle of ['Evaluation on a file', 'grader', 'reference', 'grading_fee_usd', 'returns evaluation: status', 'https://app.reliqua.ai/api/openai/v1', 'architectures'])
     assert.ok(workflowText.includes(needle), needle);
-  assert.ok(!workflowText.includes('0.11 source candidate'));
+  assert.ok(!workflowText.includes('source candidate'));
 });
 
-test('the skills catalog shows which products are not open yet', async () => {
-  const closed = OFFICIAL_SKILLS.filter(skill => skill.state === 'not-yet-available').map(skill => skill.id);
-  assert.ok(closed.includes('reliquary-generation-quote') && closed.includes('reliquary-training-start') && closed.includes('reliquary-cpu-validate') && closed.includes('reliquary-affine-pilot'));
-  assert.ok(!closed.includes('reliquary-batch-files') && !closed.includes('reliquary-evaluation-file'));
+test('the six task skills are all available and the catalog says so', async () => {
+  assert.equal(OFFICIAL_SKILLS.length, 6);
+  assert.ok(OFFICIAL_SKILLS.every(skill => skill.state === 'available'));
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const server = buildServer(loadConfig({}));
   const client = new Client({ name: 'state-test', version: '1.0.0' });
@@ -184,17 +184,14 @@ test('the skills catalog shows which products are not open yet', async () => {
   await client.connect(clientTransport);
   try {
     const all = (await client.callTool({ name: 'reliquary_skills', arguments: {} })).structuredContent.data;
-    assert.deepEqual(all.notYetAvailable, closed);
+    assert.deepEqual(all.notYetAvailable, []);
     assert.deepEqual(all.states, ['available', 'qualified-pilot', 'gated', 'not-yet-available']);
-    assert.match(all.notice, /not-yet-available/);
-    const filtered = (await client.callTool({ name: 'reliquary_skills', arguments: { state: 'not-yet-available' } })).structuredContent.data;
-    assert.deepEqual(filtered.skills.map(skill => skill.id), closed);
-    assert.ok(filtered.skills.every(skill => skill.availability.startsWith('Not yet available: ')));
-    assert.match(filtered.skills.find(skill => skill.id === 'reliquary-generation-order').availability, /reliquary-batch-files/);
+    assert.equal(all.total, 6);
+    assert.equal((await client.callTool({ name: 'reliquary_skills', arguments: { state: 'not-yet-available' } })).structuredContent.data.count, 0);
     const open = (await client.callTool({ name: 'reliquary_skills', arguments: { state: 'available' } })).structuredContent.data;
-    assert.ok(open.skills.every(skill => skill.state === 'available' && !skill.availability));
+    assert.equal(open.count, 6);
     assert.equal((await client.callTool({ name: 'reliquary_skills', arguments: { state: 'closed' } })).isError, true);
   } finally { await client.close(); await server.close(); }
-  assert.match(workflowText, /not-yet-available/);
+  assert.doesNotMatch(workflowText, /not-yet-available/);
   assert.match(workflowText, /compared but not rented/);
 });

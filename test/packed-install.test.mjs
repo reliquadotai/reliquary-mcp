@@ -64,7 +64,7 @@ test('pinned tarball installs without private repository access and exposes read
     const skills = await client.callTool({ name: 'reliquary_skills', arguments: {} });
     assert.deepEqual(skills.structuredContent.data.skills.map(skill => skill.id), OFFICIAL_SKILLS.map(skill => skill.id));
     const resource = await client.readResource({ uri: 'reliquary://skills' });
-    assert.equal(JSON.parse(resource.contents[0].text).version, '0.12.0');
+    assert.equal(JSON.parse(resource.contents[0].text).version, '0.15.0');
     await client.close();
   } finally { await transport?.close(); await rm(temp, { recursive: true, force: true }); }
 });
