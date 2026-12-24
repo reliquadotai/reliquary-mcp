@@ -25,7 +25,7 @@ export function gammaConnection(config: Config): Record<string, unknown> {
     wallet: config.wallet
       ? { mode: 'btauth/1', hotkey: config.wallet.signer.ss58, crypto: config.wallet.signer.scheme, receiver: config.wallet.receiver,
           netuid: RELIQUARY_NETUID, scopes: [...WALLET_SCOPES],
-          note: 'Batch (orders) and evaluation requests are signed by this hotkey instead of a workspace key; access follows what the hotkey has paid in gamma. Training, CPU jobs and saved resources are not open to hotkey accounts, and workspace keys are not used in wallet mode.' }
+          note: 'Batch (orders) and evaluation requests are signed by this hotkey instead of a workspace key; access follows what the hotkey has paid in gamma. Workspace keys are not used in wallet mode.' }
       : null,
     gamma: { netuid: RELIQUARY_NETUID, serviceHotkey: config.gamma.receiver, rpcOrigin: new URL(config.gamma.rpcUrl).origin },
   };

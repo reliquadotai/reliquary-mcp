@@ -51,12 +51,12 @@ function platform() {
   const files = new Map();
   const output = Buffer.from('{"id":"r1","custom_id":"a","response":{"status_code":200},"error":null}\n'.repeat(20));
   const report = Buffer.from('{"schema":"reliquary/corpus-delivery/v3"}');
-  const order = { model: 'org/model', revision: REV, input_file_id: 'file-1', prompt_count: 1, samples_per_prompt: 1, max_new_tokens: 64,
+  const order = { object: 'batch', model: 'org/model', revision: REV, input_file_id: 'file-1', prompt_count: 1, samples_per_prompt: 1, max_new_tokens: 64,
     sampling: { temperature: 1, top_p: 1, top_k: 0 }, id: 'order-1', status: 'delivered', price_usd: 1, cancel_requested: false, status_reason: null,
     needs_attention: false, progress: null, created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:00Z', finished_at: null,
     refunded_usd: 0, deliveries: [{ delivery_id: 'dl-1', files: [
-      { name: 'output-00000.jsonl', size: output.length, sha256: sha(output), url: '/api/v1/dataset-orders/order-1/deliveries/dl-1/files/output-00000.jsonl' },
-      { name: 'report.json', size: report.length, sha256: sha(report), url: '/api/v1/dataset-orders/order-1/deliveries/dl-1/files/report.json' }] }] };
+      { name: 'output-00000.jsonl', size: output.length, sha256: sha(output), url: '/api/v1/batches/order-1/deliveries/dl-1/files/output-00000.jsonl' },
+      { name: 'report.json', size: report.length, sha256: sha(report), url: '/api/v1/batches/order-1/deliveries/dl-1/files/report.json' }] }] };
   const served = { 'output-00000.jsonl': output, 'report.json': report };
   const seen = [];
   const server = createServer((request, response) => {
@@ -82,8 +82,8 @@ function platform() {
         file.content = Buffer.concat(file.parts);
         return json(200, { id: 'file-1', object: 'file', bytes: file.bytes, filename: file.filename, purpose: 'batch', status: 'processed', created_at: '2030-01-01T00:00:00Z' });
       }
-      if (request.url === '/api/v1/dataset-orders/order-1') return json(200, { order });
-      if ((m = request.url.match(/^\/api\/v1\/dataset-orders\/order-1\/deliveries\/dl-1\/files\/(.+)$/))) {
+      if (request.url === '/api/v1/batches/order-1') return json(200, order);
+      if ((m = request.url.match(/^\/api\/v1\/batches\/order-1\/deliveries\/dl-1\/files\/(.+)$/))) {
         const bytes = served[decodeURIComponent(m[1])];
         response.setHeader('Content-Length', String(bytes.length));
         return response.end(bytes);
@@ -124,7 +124,7 @@ test('an agent uploads a local file and saves a delivery without any content ent
     assert.ok(!JSON.stringify(uploaded).includes('secret-prompt-marker'));
     const listed = await client.callTool({ name: 'reliquary_batch_files', arguments: { orderId: 'order-1' } });
     assert.deepEqual(listed.structuredContent.data.files.map(f => f.name), ['output-00000.jsonl', 'report.json']);
-    assert.ok(listed.structuredContent.data.files[0].url.startsWith(config.apiUrl + '/api/v1/dataset-orders/order-1/'));
+    assert.ok(listed.structuredContent.data.files[0].url.startsWith(config.apiUrl + '/api/v1/batches/order-1/'));
     const saved = await client.callTool({ name: 'reliquary_batch_download', arguments: { orderId: 'order-1', directory: join(dir, 'out') } });
     assert.equal(saved.isError, undefined, JSON.stringify(saved));
     assert.deepEqual(await readFile(join(dir, 'out', 'dl-1', 'output-00000.jsonl')), fake.output);
