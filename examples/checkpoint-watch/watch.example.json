@@ -1,0 +1,12 @@
+{
+  "watch": { "kind": "huggingface", "repo": "your-org/your-model", "ref": "main" },
+  "evaluation": {
+    "envs": [{ "env": "verifiers:aime25", "set_id": "verifiers-aime25-r0-n30", "problems": 30, "samples": 4 }],
+    "max_new_tokens": 4096,
+    "thinking": false,
+    "sampling": { "temperature": 0.6, "top_p": 0.95, "top_k": 20, "seed": 0 }
+  },
+  "limits": { "max_usd_per_order": 5, "max_usd_per_day": 10 },
+  "state": "checkpoint-watch.state.json",
+  "reports": "reports"
+}
