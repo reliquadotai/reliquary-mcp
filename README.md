@@ -7,10 +7,10 @@ You need Node.js 22 or later and an MCP client that can start a local (stdio) se
 **1. Get the server.** Check whether this version is on npm:
 
 ```sh
-npm view @reliquadotai/mcp@0.15.0 version
+npm view @reliquadotai/mcp@0.16.0 version
 ```
 
-If it prints `0.15.0`, the client can start it with `npx` (step 2). If npm answers `E404`, build it from source and start `dist/index.js` with `node`:
+If it prints `0.16.0`, the client can start it with `npx` (step 2). If npm answers `E404`, build it from source and start `dist/index.js` with `node`:
 
 ```sh
 git clone https://github.com/reliquadotai/reliquary-mcp.git
@@ -26,7 +26,7 @@ npm run build
   "mcpServers": {
     "reliquary": {
       "command": "npx",
-      "args": ["-y", "@reliquadotai/mcp@0.15.0"],
+      "args": ["-y", "@reliquadotai/mcp@0.16.0"],
       "env": {
         "RELIQUARY_EVALUATIONS_KEY": "<evaluations key>",
         "RELIQUARY_ENABLE_WRITES": "false"
@@ -49,7 +49,7 @@ From source, use `"command": "node"` and `"args": ["<absolute path to the checko
 
 The hotkey then signs Batch and evaluation requests with btauth/1, paid from the gamma it spends at Reliquary (1 gamma credits 1 USD). Wallet mode runs over stdio only. To fund the hotkey, call `reliquary_gamma_fund_plan` with an amount: it returns the two btcli commands (the coldkey mints, the hotkey spends) and says whether Reliquary's service is registered on subnet 81. The chain refuses a spend at a service that is not registered, so do not spend until `btcli query services --netuid 81` lists it. See [Pay with a Bittensor hotkey](#pay-with-a-bittensor-hotkey-gamma).
 
-**3. Check the connection.** Ask the assistant to call `reliquary_connection`. It reports the version (`0.15.0`), the API origin, the authentication mode (`workspace-keys` or `btauth/1`) and the tools of this connection. `reliquary_evaluation_catalog` needs no credential and lists the sets that can be quoted. In wallet mode, `reliquary_gamma_balance` shows the hotkey's credited, used and remaining USD.
+**3. Check the connection.** Ask the assistant to call `reliquary_connection`. It reports the version (`0.16.0`), the API origin, the authentication mode (`workspace-keys` or `btauth/1`) and the tools of this connection. `reliquary_evaluation_catalog` needs no credential and lists the sets that can be quoted. In wallet mode, `reliquary_gamma_balance` shows the hotkey's credited, used and remaining USD.
 
 **4. Allow quotes and orders.** Set `RELIQUARY_ENABLE_WRITES=true` and reconnect: the quote, order and cancel tools appear. An order needs `approveExecution: true`, which should be set only after you approve the quoted price. Keep each evaluation order's quote ID, idempotency key and `client_ref`: after a lost answer or a restart, `reliquary_evaluations` with `quote_id` and `client_ref` finds the order again, and a retry with the same key cannot create a second one.
 
@@ -67,7 +67,7 @@ npm install --global ./reliquary-mcp-0.12.0.tgz
 For the public npm release, install the pinned version once it is available:
 
 ```sh
-npm install --global @reliquadotai/mcp@0.15.0
+npm install --global @reliquadotai/mcp@0.16.0
 ```
 
 When upgrading, check that `npm ls --global --depth=0 @reliquary/mcp` identifies the preview in the npm prefix you intend to use. If it does, run `npm uninstall --global @reliquary/mcp` before installing the new package. Both provide the same `reliquary-mcp` executable. Reconnect the MCP client after changing versions. To roll back, uninstall the new package and reinstall the verified preview tarball.
@@ -122,8 +122,8 @@ Create keys in the Reliquary workspace. Keys expire and can be revoked there. Ke
 | Environment credential | Platform key scope | Customer operations |
 | --- | --- | --- |
 | None | Public | Health, readiness, inventory, catalogues, network, monitoring projections/history, compute comparison |
-| `RELIQUARY_ORDERS_KEY` | `orders:write` | Catalogue or pinned-model generation quotes, confirmation, progress, cancellation, delivery ranges and balance |
-| `RELIQUARY_EVALUATIONS_KEY` | `evaluations:write` | Evaluation quotes, confirmation, progress, reports, cancellation, delivery ranges and balance |
+| `RELIQUARY_ORDERS_KEY` | `orders:write` | Catalogue or pinned-model generation quotes, confirmation, progress, cancellation, delivery ranges and balance; the workspace's LoRA adapters |
+| `RELIQUARY_EVALUATIONS_KEY` | `evaluations:write` | Evaluation quotes, confirmation, progress, reports, cancellation, delivery ranges and balance; the workspace's LoRA adapters |
 
 `reliquary_connection` lists the API origin, configured corridors, enabled tools, installed skill-catalog version and workflow rules. The `reliquary://skills` JSON resource provides the full catalog and installation links; the `reliquary-skill` prompt helps choose instructions for a goal without installing or executing them. `reliquary_skills` accepts optional conjunctive `search`, `category` and `id` filters; unknown IDs or categories return an empty list. Catalog entries never enable an absent tool, grant access or establish live availability. It does not validate keys or establish live product availability. Use `reliquary_inventory`, `reliquary_generation_catalog`, `reliquary_evaluation_catalog` for that. `reliquary_models` (`GET /api/v1/models`) and `reliquary_environments` (`GET /api/v1/environments`, with `task` and `source` filters) are the public, paged lists of the models and of the sources and environments a quote can name; the Batch catalogue gives only ordering state and limits. `/api/catalog` includes examples: an example entry is not executable capacity.
 
@@ -143,7 +143,7 @@ An administrator uses an ordinary account-scoped workspace key for these custome
 1. **Generation:** read the ordering state in `reliquary_generation_catalog`, a model whose `tasks.batch` is open in `reliquary_models` and a source or environment in `reliquary_environments` with `task: "batch"`; request the catalogue or pinned-model quote. Review the server quote, then confirm one order with approval and a stable request key. Read order details for progress, delivery and refund information. Read the separate generation balance/credit ledger for financial receipts; delivery does not prove reward payment. Only delivered, owned files can be downloaded.
 2. **Evaluation:** discover available held-out sets and modes; quote a public model pinned to its full immutable revision. Review the quote and authorize one order. Preserve grading completeness and actual billing separately from the execution state.
 
-Lists (`reliquary_generation_orders`, `reliquary_evaluations`, `reliquary_batch_input_files`, `reliquary_models`, `reliquary_environments`) return one page, `{object: "list", data, has_more, next_cursor}`; pass `limit` (1-100, default 20) and the previous `next_cursor` as `cursor` for more.
+Lists (`reliquary_generation_orders`, `reliquary_evaluations`, `reliquary_batch_input_files`, `reliquary_adapters`, `reliquary_models`, `reliquary_environments`) return one page, `{object: "list", data, has_more, next_cursor}`; pass `limit` (1-100, default 20) and the previous `next_cursor` as `cursor` for more.
 
 Human authorization belongs to the calling client. `approveExecution: true` acknowledges authorization; it is not proof that a human approved. Configure client approval controls for spending and destructive tools. The server neither schedules work itself nor automatically purchases or retries them.
 
@@ -198,9 +198,9 @@ Generate an independent random MCP token, for example with `openssl rand -hex 32
 The default bind is `127.0.0.1:3000`. For a container or external listener, set `RELIQUARY_HTTP_HOST=0.0.0.0` and `RELIQUARY_PUBLIC_URL=https://<your-host>/mcp`. Terminate TLS at a trusted reverse proxy; preserve the approved Host header, prevent access to the internal plaintext port, disable proxy request/authorization logging, and apply proxy rate limits. Only that exact browser origin is accepted. Non-browser clients may omit Origin.
 
 ```sh
-docker build -t reliquary-mcp:0.15.0 .
+docker build -t reliquary-mcp:0.16.0 .
 docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-  --env-file=.env -p 127.0.0.1:3000:3000 reliquary-mcp:0.15.0
+  --env-file=.env -p 127.0.0.1:3000:3000 reliquary-mcp:0.16.0
 ```
 
 Configure the ignored environment file for HTTP and external container binding before this command. The image runs as an unprivileged user and contains no credentials. Dependencies and the base image digest are locked. Shutdown stops accepting requests and drains connections for up to five seconds. Upstream API requests time out after 30 seconds by default and share a process-wide admission limit of 32, including local batch transfers. Streaming downloads apply the configured deadline to response headers and remain cancellable while their bodies are written.
@@ -222,7 +222,9 @@ Generation request builders and JSON response validators come from the version-p
 
 Batch files (OpenAI Batch JSONL) use the shared package's file routes and Node helpers. `reliquary_batch_upload` (writes enabled, orders key, local stdio only) uploads a local `.jsonl` in resumable parts after the user confirms data rights and approves; `reliquary_batch_quote` and `reliquary_batch_order` quote and order it on a pinned model; `reliquary_batch_file_get` reads the file record; `reliquary_batch_input_files` lists the account's uploaded files one page at a time (`limit`, `cursor`); `reliquary_batch_files` lists a delivery's names, sizes, sha256 and URLs; `reliquary_batch_download` (local stdio only) writes the delivery under a chosen directory with Range resume and sha256 checks. No batch tool returns file contents; an HTTP connector does not register the disk tools because it cannot reach the customer's files.
 
-Evaluations on a customer's file reuse those tools: every line carries a top-level `reference`, and `reliquary_batch_quote` takes an optional `grader` (`boxed_math_v1` or `exact_match_v1`). The quote then shows `purpose: "eval"`, the grader and the grading price (`pricing.grading_fee_usd`); the shared package refuses a quote whose grader differs from the request. `reliquary_generation_order_get` returns `evaluation` (grader, `pending`/`graded`/`ungraded` status, `complete` and the score summary) and `reliquary_batch_files` returns the same summary beside the files of delivery `evaluation` (`graded.parquet`, `report.json`, `manifest.json`). The official skill `reliquary-evaluations` describes the workflow. `reliquary_generation_catalog` keeps the catalog's `architectures`, the model architectures quotes accept. The platform's OpenAI-compatible routes (`https://app.reliqua.ai/api/openai/v1`) take the same files from the official OpenAI SDK when a file holds at most 32 MiB (that upload route takes the file in one request); these tools keep using the native routes, which upload in parts and quote before ordering. `reliquary_evaluation_quote` accepts the catalog's namespaced environment ids such as `verifiers:aime25`, which 0.11 refused. Order and evaluation lists read orders on customer environment versions (`customer:<account>/<name>@<sha256>`) instead of refusing the whole page.
+Evaluations on a customer's file reuse those tools: every line carries a top-level `reference`, and `reliquary_batch_quote` takes an optional `grader`: `boxed_math_v1`, `exact_match_v1`, `numeric_v1`, `choice_v1` or `json_match_v1` (the [evaluations guide](https://app.reliqua.ai/docs/guides/evaluations) gives the rule of each). The quote then shows `purpose: "eval"`, the grader and the grading price (`pricing.grading_fee_usd`); the shared package refuses a quote whose grader differs from the request. `reliquary_generation_order_get` returns `evaluation` (grader, `pending`/`graded`/`ungraded` status, `complete` and the score summary) and `reliquary_batch_files` returns the same summary beside the files of delivery `evaluation` (`graded.parquet`, `report.json`, `manifest.json`). The official skill `reliquary-evaluations` describes the workflow. `reliquary_generation_catalog` keeps the catalog's `architectures`, the model architectures quotes accept. The platform's OpenAI-compatible routes (`https://app.reliqua.ai/api/openai/v1`) take the same files from the official OpenAI SDK when a file holds at most 32 MiB (that upload route takes the file in one request); these tools keep using the native routes, which upload in parts and quote before ordering. `reliquary_evaluation_quote` accepts the catalog's namespaced environment ids such as `verifiers:aime25`, which 0.11 refused. An order graded by a grader added after this release is listed under its own name; versions up to 0.15 know the first two graders only and refuse a whole list of orders that holds another one. Order and evaluation lists read orders on customer environment versions (`customer:<account>/<name>@<sha256>`) instead of refusing the whole page.
+
+LoRA adapters belong to the workspace, so `RELIQUARY_ORDERS_KEY` or `RELIQUARY_EVALUATIONS_KEY` opens their tools; a hotkey account has none, and wallet mode does not offer them. `reliquary_adapters` lists the adapters that LoRA RL orders delivered and the ones uploaded over HTTP, and `reliquary_adapter_get` reads one: its base model and revision, and its status (`uploading`, `validating`, `ready`, or `refused` with a reason). Name a `ready` one as `adapter`, with its own `model` and `revision`, in `reliquary_batch_quote` (a file, graded or not) or in `reliquary_evaluation_quote` (subnet mode). The price is the price of the base; the quote and the order show the adapter, and a quote that comes back on another adapter, or on the base alone, is refused. The API's refusals keep their code and message: `adapters_unavailable`, `adapter_not_found`, `adapter_not_ready`, `adapter_refused`, `adapter_model_mismatch` (its message names the model and revision to quote), `adapter_unsupported` and `adapter_greedy_unsupported`. `reliquary_adapter_delete` (writes enabled, `approveExecution: true`) abandons an upload that is not finished; any other adapter is refused with `invalid_state` and stays. To upload an adapter, follow the [adapters guide](https://app.reliqua.ai/docs/guides/adapters) over HTTP: there is no tool for it.
 
 Protocol references: [MCP specification](https://modelcontextprotocol.io/specification/2026-07-28), [official SDK](https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/v2.3.1), [HTTP serving](https://ts.sdk.modelcontextprotocol.io/v2/serving/http.html), [authorization](https://ts.sdk.modelcontextprotocol.io/v2/serving/authorization.html).
 

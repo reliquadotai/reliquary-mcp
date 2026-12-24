@@ -23,6 +23,7 @@ test('spending and destructive operations require explicit approval', () => {
     generation_order: { quote_id: 'quote-1', idempotencyKey: key }, evaluation_order: { quote_id: 'quote-1', idempotencyKey: key },
     batch_order: { quoteId: 'quote-1', idempotencyKey: key },
     generation_cancel: { id: 'order-1' }, evaluation_cancel: { id: 'eval-1' },
+    adapter_delete: { id: 'adp-00000000-0000-4000-8000-000000000001' },
   };
   for (const operation of operations.filter(o => o.spend || o.destructive)) {
     const input = examples[operation.name.replace('reliquary_', '')];

@@ -99,7 +99,8 @@ export class ApiClient {
       headers.set('Range', `bytes=${downloadStart}-${downloadEnd}`);
     }
     if (input.scope && !this.config.wallet) {
-      const key = this.config.keys[input.scope];
+      // Of several scopes any one opens the route: the first configured key is sent.
+      const key = [input.scope].flat().map(scope => this.config.keys[scope]).find(Boolean);
       if (!key) throw new ApiError('credential_required');
       headers.set('Authorization', `Bearer ${key}`);
     } else { headers.delete('Authorization'); }

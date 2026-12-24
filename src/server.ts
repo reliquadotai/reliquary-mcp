@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { DEVELOPER_PREVIEW, OFFICIAL_SKILLS, SKILL_STATES, skillInstructionsPath } from '@reliquary/api';
 import { ApiClient, ApiError } from './api.js';
 import type { Config } from './config.js';
-import { operations } from './tools.js';
+import { operations, type Operation } from './tools.js';
 import { workflowText } from './workflows.js';
 import { availableBatchTools, registerBatchTools, type BatchToolDeps } from './batch.js';
 import { gammaConnection, gammaToolNames, registerGammaTools, type GammaToolDeps } from './gamma.js';
 import { WALLET_SCOPES } from './wallet.js';
 
-export const version = '0.15.0';
+export const version = '0.16.0';
 const outputSchema = z.object({ data: z.record(z.string(), z.unknown()) });
 function skillsCatalogFor(apiOrigin: string) {
   const docsOrigin = apiOrigin === 'https://api.reliqua.ai' ? 'https://app.reliqua.ai' : apiOrigin;
@@ -36,8 +36,9 @@ function skillsCatalogFor(apiOrigin: string) {
 export function buildServer(config: Config, api = new ApiClient(config), batchDeps: BatchToolDeps = {}, gammaDeps: GammaToolDeps = {}): McpServer {
   const skillsCatalog = skillsCatalogFor(config.apiUrl);
   // Wallet mode signs with the hotkey (btauth/1) instead of a workspace key, for the scopes hotkey accounts can use.
-  const scoped = (scope: NonNullable<(typeof operations)[number]['scope']>) => config.wallet ? WALLET_SCOPES.includes(scope) : Boolean(config.keys[scope]);
-  const available = operations.filter(op => (!op.scope || scoped(op.scope)) && (!op.write || config.enableWrites));
+  // An operation that names several scopes opens with any one of them.
+  const open = (op: Operation) => !op.scope || [op.scope].flat().some(scope => config.wallet ? !op.workspaceOnly && WALLET_SCOPES.includes(scope) : Boolean(config.keys[scope]));
+  const available = operations.filter(op => open(op) && (!op.write || config.enableWrites));
   const connection = {
     version, transport: config.transport, apiOrigin: config.apiUrl, writesEnabled: config.enableWrites,
     credentialScopes: Object.keys(config.keys), tools: ['reliquary_skills', ...available.map(op => op.name), ...availableBatchTools(config).map(tool => tool.name), ...gammaToolNames(config)],

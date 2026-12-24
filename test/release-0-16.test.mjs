@@ -53,13 +53,13 @@ const liveCatalog = { object: 'batch_catalog', ordering: 'pilot', any_model_orde
   limits: { prompts: { max: 1000000 } }, sampling_defaults: { temperature: 0.6, top_p: 0.95, top_k: 20 }, output_formats: ['parquet', 'openai_jsonl'],
   architectures: ['Qwen3ForCausalLM', 'Qwen3_5ForCausalLM', 'Qwen3_5ForConditionalGeneration'] };
 
-test('the MCP runtime reports its package version and pins the 0.15.0 API', async () => {
+test('the MCP runtime reports its package version and pins the 0.16.0 API', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(version, pkg.version);
-  assert.equal(pkg.dependencies['@reliquary/api'], 'file:vendor/api-client-0.15.0.tgz');
-  assert.ok(pkg.files.includes('vendor/api-client-0.15.0.tgz'));
+  assert.equal(pkg.dependencies['@reliquary/api'], 'file:vendor/api-client-0.16.0.tgz');
+  assert.ok(pkg.files.includes('vendor/api-client-0.16.0.tgz'));
   const api = JSON.parse(await readFile(new URL('../node_modules/@reliquary/api/package.json', import.meta.url), 'utf8'));
-  assert.equal(api.version, '0.15.0');
+  assert.equal(api.version, '0.16.0');
   assert.ok(OFFICIAL_SKILLS.some(skill => skill.id === 'reliquary-evaluations'));
 });
 
@@ -138,6 +138,51 @@ test('reading an order surfaces the evaluation summary', async () => {
   const { purpose: _purpose, evaluation: _evaluation, ...batchOrder } = order;
   const plain = new ApiClient(config, async () => Response.json(batchOrder));
   assert.ok(!Object.hasOwn((await plain.request(op('generation_order_get').build({ id: ORDER }))), 'evaluation'));
+});
+
+// One order graded by a name the server did not know made the whole list fail, in 0.15 and before.
+test('a list of orders holds the five graders and one added later', async () => {
+  assert.deepEqual([...FILE_GRADERS], ['boxed_math_v1', 'exact_match_v1', 'numeric_v1', 'choice_v1', 'json_match_v1']);
+  const graders = [...FILE_GRADERS, 'sql_rows_v1'];
+  const { deliveries, refunded_usd: _refunded, ...listed } = order;
+  const graded = (id, grader) => ({ ...listed, id, evaluation: { grader, status: 'graded', complete: true,
+    summary: { complete: true, envs: { [grader]: metrics }, macro: { 'pass@1': 0.5, 'pass@k': { 1: 0.5 } } } } });
+  const data = graders.map((grader, i) => graded(`order-${i}`, grader));
+  const api = new ApiClient(config, async url => Response.json(url.pathname === '/api/v1/batches'
+    ? { object: 'list', data, has_more: false, next_cursor: null }
+    : { ...data.find(o => url.pathname.endsWith(o.id)), refunded_usd: 0, deliveries: deliveries.map(d => ({ ...d,
+      files: d.files.map(f => ({ ...f, url: f.url.replace(ORDER, url.pathname.split('/').at(-1)) })) })) }));
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer(config, api);
+  const client = new Client({ name: 'graders-test', version: '1.0.0' });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    const list = await client.callTool({ name: 'reliquary_generation_orders', arguments: {} });
+    assert.equal(list.isError, undefined, JSON.stringify(list));
+    assert.deepEqual(list.structuredContent.data.data.map(o => o.evaluation), data.map(o => o.evaluation));
+    for (const [i, grader] of graders.entries()) {
+      const read = await client.callTool({ name: 'reliquary_generation_order_get', arguments: { id: `order-${i}` } });
+      assert.equal(read.isError, undefined, JSON.stringify(read));
+      assert.equal(read.structuredContent.data.evaluation.grader, grader);
+      const files = await client.callTool({ name: 'reliquary_batch_files', arguments: { orderId: `order-${i}` } });
+      assert.equal(files.structuredContent.data.evaluation.summary.envs[grader]['pass@1'].value, 0.5);
+    }
+  } finally { await client.close(); await server.close(); }
+});
+
+test('batch quotes take each of the five graders and say how each one judges', async () => {
+  const args = { model: 'Qwen/Qwen3-8B', revision: REV, inputFileId: FILE };
+  for (const grader of FILE_GRADERS) {
+    const api = new ApiClient(config, async (_url, init) => {
+      assert.equal(JSON.parse(init.body).grader, grader);
+      return Response.json({ ...evaluationQuote, grader }, { status: 201 });
+    });
+    assert.equal((await api.request(op('batch_quote').build({ ...args, grader }))).grader, grader);
+    assert.ok(op('batch_quote').schema.shape.grader.description.includes(`${grader}: `), grader);
+    assert.ok(workflowText.includes(grader), grader);
+  }
+  assert.throws(() => op('batch_quote').build({ ...args, grader: 'sql_rows_v1' }));
 });
 
 test('the generation catalog tool keeps architectures', async () => {
