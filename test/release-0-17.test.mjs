@@ -53,13 +53,13 @@ const liveCatalog = { object: 'batch_catalog', ordering: 'pilot', any_model_orde
   limits: { prompts: { max: 1000000 } }, sampling_defaults: { temperature: 0.6, top_p: 0.95, top_k: 20 }, output_formats: ['parquet', 'openai_jsonl'],
   architectures: ['Qwen3ForCausalLM', 'Qwen3_5ForCausalLM', 'Qwen3_5ForConditionalGeneration'] };
 
-test('the MCP runtime reports its package version and pins the 0.16.0 API', async () => {
+test('the MCP runtime reports its package version and pins the 0.17.0 API', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(version, pkg.version);
-  assert.equal(pkg.dependencies['@reliquary/api'], 'file:vendor/api-client-0.16.0.tgz');
-  assert.ok(pkg.files.includes('vendor/api-client-0.16.0.tgz'));
+  assert.equal(pkg.dependencies['@reliquary/api'], 'file:vendor/api-client-0.17.0.tgz');
+  assert.ok(pkg.files.includes('vendor/api-client-0.17.0.tgz'));
   const api = JSON.parse(await readFile(new URL('../node_modules/@reliquary/api/package.json', import.meta.url), 'utf8'));
-  assert.equal(api.version, '0.16.0');
+  assert.equal(api.version, '0.17.0');
   assert.ok(OFFICIAL_SKILLS.some(skill => skill.id === 'reliquary-evaluations'));
 });
 
