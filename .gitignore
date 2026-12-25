@@ -20,4 +20,4 @@ coverage/
 *.private.*
 
 *.tgz
-!/vendor/api-client-0.16.0.tgz
+!/vendor/api-client-0.17.0.tgz

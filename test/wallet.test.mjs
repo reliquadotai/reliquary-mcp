@@ -214,7 +214,7 @@ test('wallet mode offers only the scopes a hotkey account can use', async () => 
       const names = (await session.client.listTools()).tools.map(tool => tool.name);
       for (const name of names.filter(name => byName.has(name)))
         assert.ok([undefined, 'orders', 'evaluations'].includes(byName.get(name).scope), `${name} has scope ${byName.get(name).scope}`);
-      for (const name of ['reliquary_evaluation_quote', 'reliquary_evaluation_order', 'reliquary_evaluation_cancel', 'reliquary_batch_quote', 'reliquary_batch_order',
+      for (const name of ['reliquary_evaluation_quote', 'reliquary_evaluation_order', 'reliquary_evaluation_cancel', 'reliquary_batch_quote', 'reliquary_environment_quote', 'reliquary_batch_order',
         'reliquary_generation_order_get', 'reliquary_generation_balance', 'reliquary_batch_download']) assert.ok(names.includes(name), name);
       // Adapters belong to workspace accounts: the API answers not_available to a hotkey.
       assert.deepEqual(names.filter(name => name.startsWith('reliquary_adapter')), []);

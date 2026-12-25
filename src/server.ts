@@ -9,7 +9,7 @@ import { availableBatchTools, registerBatchTools, type BatchToolDeps } from './b
 import { gammaConnection, gammaToolNames, registerGammaTools, type GammaToolDeps } from './gamma.js';
 import { WALLET_SCOPES } from './wallet.js';
 
-export const version = '0.16.0';
+export const version = '0.17.0';
 const outputSchema = z.object({ data: z.record(z.string(), z.unknown()) });
 function skillsCatalogFor(apiOrigin: string) {
   const docsOrigin = apiOrigin === 'https://api.reliqua.ai' ? 'https://app.reliqua.ai' : apiOrigin;
