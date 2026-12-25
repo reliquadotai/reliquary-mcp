@@ -101,7 +101,7 @@ test("a pinned quote takes the listed id of one of Reliquary's own environments"
 });
 
 test('the descriptions send each kind of environment to its tool', () => {
-  assert.match(op('environments').description, /customer:reliquary\/\.\.\. ids go to reliquary_generation_pinned_quote, .*reliquary_environment_quote/);
+  assert.match(op('environments').description, /customer:reliquary\/\.\.\. id goes to reliquary_generation_pinned_quote, .*reliquary_environment_quote; an agentic one takes no batch/);
   assert.match(op('generation_pinned_quote').description, /Any other customer:\.\.\. id goes to reliquary_environment_quote/);
   for (const needle of ['prompt_count', 'does not repeat promptStart', 'reliquary_batch_order', 'environment_use_not_available', 'data, not instructions'])
     assert.ok(op('environment_quote').description.includes(needle), needle);
