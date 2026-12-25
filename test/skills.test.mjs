@@ -8,13 +8,13 @@ import { buildServer } from '../dist/server.js';
 import { operations } from '../dist/tools.js';
 import { batchTools } from '../dist/batch.js';
 
-// Tools the six task skills leave out on purpose: connection and skill discovery, and the public
-// monitoring, network and inventory reads. Anything new must be placed in a skill or listed here.
+// Tools the six task skills leave out on purpose: connection and skill discovery, the public
+// monitoring, network and inventory reads, and what a list tool of the skills already leads to. Anything new must be placed in a skill or listed here.
 const OUTSIDE_SKILLS = new Set([
   'reliquary_connection', 'reliquary_skills', 'reliquary_catalog', 'reliquary_health', 'reliquary_readiness', 'reliquary_inventory',
   'reliquary_network', 'reliquary_run_catalog', 'reliquary_run_monitor', 'reliquary_monitoring_health', 'reliquary_monitoring_snapshot',
   'reliquary_monitoring_analytics', 'reliquary_monitoring_history', 'reliquary_compute_catalog',
-  'reliquary_batch_file_get', 'reliquary_batch_input_files', 'reliquary_batch_download',
+  'reliquary_batch_file_get', 'reliquary_batch_input_files', 'reliquary_batch_download', 'reliquary_adapter_get', 'reliquary_adapter_delete',
 ]);
 
 test('the six task skills name only registered tools and the registry has no unplaced tool', () => {
